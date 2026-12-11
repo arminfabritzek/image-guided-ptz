@@ -1,0 +1,35 @@
+image-guided-ptz
+Copyright 2026 Armin Fabritzek
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This package grew out of a private test bench by the same author. Parts of
+it originate from WatchMyBirds (https://github.com/arminfabritzek/WatchMyBirds,
+Apache-2.0, same author), source commit da9fa2c9473c7536bd3eb129a1b8e2ce75f86120.
+
+Copied and modified (decoupled from utils.path_manager, utils.log_safety
+and the WatchMyBirds config):
+
+  camera/ptz_client.py            -> src/image_guided_ptz/drivers/onvif_client.py
+      reduced: RelativeMove, AbsoluteMove, presets, home position, focus and
+      imaging settings removed on purpose; ContinuousMove split from Stop.
+  utils/visual_alignment.py       -> src/image_guided_ptz/vision/align.py
+      extended: AKAZE, reusable features, homography in original pixels.
+  utils/log_safety.py,
+  scripts/ptz_lab/common.py       -> src/image_guided_ptz/safety.py (sanitize)
+  scripts/ptz_lab/motion.py       -> src/image_guided_ptz/frames/snapshot.py
+      (snapshot fetch, rewrite_uri_host)
+  core/visual_ptz_core.py,
+  scripts/visual_ptz_mvp.py       -> ideas for src/image_guided_ptz/control.py and
+                                     session.py (closed-loop bounded bursts,
+                                     motion verification); rewritten for
+                                     fixed-speed pulse control.
+
+Tests copied and adapted:
+  tests/test_visual_alignment.py      -> tests/test_align.py
+  tests/test_ptz_client_xaddr_rewrite.py,
+  tests/test_ptz_client_extensions.py -> tests/test_onvif_client.py
+  tests/test_ptz_lab_motion.py        -> tests/test_frames.py (rewrite_uri_host)
+
+"ONVIF" is a trademark of ONVIF, Inc. This project is not affiliated with,
+endorsed or certified by ONVIF, Inc.

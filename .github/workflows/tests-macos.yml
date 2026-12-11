@@ -1,0 +1,32 @@
+name: tests-macos
+
+# The required simulator suites, on the platform they are verified on (macOS arm64).
+# The Linux runs are in ci.yml, for information only. See docs/decisions.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  tests:
+    # Automatic only in the public repository. Anywhere else (the private
+    # archive, forks) the job runs only when started by hand, because macOS
+    # minutes count tenfold in private repositories.
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'arminfabritzek/image-guided-ptz'
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        end_stop: [camera, motor]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - name: Simulator tests (end-stop model ${{ matrix.end_stop }})
+        env:
+          PTZ_SIM_END_STOP: ${{ matrix.end_stop }}
+        run: pytest

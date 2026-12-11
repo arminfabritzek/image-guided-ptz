@@ -1,0 +1,33 @@
+# private notes and agent prompts: never commit
+*.local.md
+/private/
+# secrets
+.env
+.env.*
+!.env.example
+# local environment
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+# runtime data: maps, sessions, frames, reports
+data/
+reports/
+sessions/
+# images and video never belong in this repo
+*.jpg
+*.jpeg
+*.png
+*.mp4
+*.avi
+# agent worktrees
+.claude/worktrees/
+# macOS metadata
+.DS_Store
+
+# README assets: images only here, each added after review
+!docs/assets/*.gif
+!docs/assets/*.png

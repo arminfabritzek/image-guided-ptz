@@ -1,0 +1,168 @@
+"""Bring the camera back to a given view using the map (after a failed return).
+
+0. optional idle watch: frames only, no command - abort if the camera moves by
+   itself (on a real camera something once moved it while no session was open),
+1. zoom out to the wide stop, 2. global relocalization against the map,
+3. visual goto to the home direction at wide zoom, 4. zoom in to the home
+zoom, 5. visual alignment against the zoomed reference image.
+
+The session may start on a textureless or out-of-focus view (that is where a
+failed return can leave the camera), so the stationarity check accepts it and
+the external-motion guard is off until the wide view has been relocalized;
+from then on the guard is active again.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import cv2
+
+from image_guided_ptz.control import AlignConfig, _zoom_by, visual_align, zoom_to_stop
+from image_guided_ptz.mapping import KeyframeMap, localize
+from image_guided_ptz.motion_model import MotionModel
+from image_guided_ptz.session import SafetyAbort, Session
+from image_guided_ptz.stages.common import Rig, report_dir, utc_now, write_json
+from image_guided_ptz.stages.goto import goto_pose
+
+
+def idle_watch(session: Session, seconds: float, *, interval_s: float = 2.0, threshold_px: float = 2.5) -> dict[str, Any]:
+    """Read frames for ``seconds`` without sending anything; abort on motion."""
+    first = session.read()
+    shifts: list[float] = []
+    unverifiable = 0
+    t_end = session.clock.now() + seconds
+    while session.clock.now() < t_end:
+        session.clock.sleep(interval_s)
+        r = session.aligner.align(first.image, session.read().image)
+        if not r.success:
+            unverifiable += 1
+            continue
+        shift = math.hypot(r.pixel_dx or 0.0, r.pixel_dy or 0.0)
+        shifts.append(shift)
+        if shift > threshold_px or abs(math.log(max(r.scale or 1.0, 1e-6))) > 0.02:
+            out = {"seconds": seconds, "moved": True, "shift_px": shift, "scale": r.scale}
+            session.log("idle_watch", **out)
+            raise SafetyAbort(f"camera moved by itself during the idle watch ({shift:.1f} px); another controller active?")
+    out = {"seconds": seconds, "moved": False, "frames_compared": len(shifts), "unverifiable": unverifiable,
+           "max_shift_px": max(shifts) if shifts else None}
+    session.log("idle_watch", **out)
+    return out
+
+
+def run_restore(
+    rig: Rig,
+    m: KeyframeMap,
+    model: MotionModel,
+    *,
+    wide_pose: tuple[float, float],
+    reference: Path,
+    start_zoom: float,
+    sim: bool = False,
+    out: Path | None = None,
+    idle_watch_s: float = 0.0,
+    cancel_event: Any = None,
+) -> dict[str, Any]:
+    ref = cv2.imread(str(reference))
+    if ref is None:
+        raise FileNotFoundError(reference)
+    report: dict[str, Any] = {"stage": "restore", "started_utc": utc_now(), "wide_pose": list(wide_pose),
+                              "start_zoom": start_zoom, "reference": reference.name}
+    settle = max(1.0, float(model.notes.get("settle_s", 1.5) or 1.5))
+    out_dir = out or report_dir("restore", sim=sim)
+    try:
+        with Session(rig.driver, rig.frames, name="restore", clock=rig.clock, settle_s=settle, return_home=False,
+                     allow_textureless_start=True, guard_external=False, recovery_start=True,
+                     cancel_event=cancel_event) as s:
+            if idle_watch_s > 0:
+                report["idle_watch"] = idle_watch(s, idle_watch_s)
+            zoom_to_stop(s, -1)
+            if s.start_unverified:
+                # the start view could not be judged (a real-camera run: zoomed onto a
+                # near object swinging in the wind); zooming out was harmless - confirm stillness before any pan/tilt
+                report["start_unverified"] = True
+                report["stationarity_recheck"] = s.require_still().evidence
+            loc = localize(m, s.aligner, s.settled_or_new().image)
+            report["localization"] = loc.to_dict()
+            if not loc.success:
+                report["error"] = "global relocalization failed"
+                return report
+            # the wide view is textured and known again: guard against foreign motion
+            s.settled_frame()
+            s.guard_external = True
+            report["guard_reenabled"] = True
+            g = goto_pose(s, m, model, wide_pose, current=(loc.pan, loc.tilt))
+            report["goto"] = {k: v for k, v in g.items() if not k.endswith("history")}
+            if start_zoom > 1.05:  # a wide view (zoom 1 = wide stop) needs no zoom pulse
+                report["zoom"] = _zoom_by(s, model, math.log(start_zoom))
+            res = visual_align(s, ref, model, focal_px=model.focal_wide_px * start_zoom, tilt_deg=wide_pose[1],
+                               cfg=AlignConfig(deadband_px=6.0, max_iterations=16, match_zoom=start_zoom > 1.05),
+                               label="restore")
+            report["align"] = {k: v for k, v in res.items() if k != "history"}
+            report["align_history"] = res["history"]
+            final = s.settled_frame()
+            fr = s.aligner.align(ref, final.image)
+            report["final_check"] = {"success": fr.success, "dx": fr.pixel_dx, "dy": fr.pixel_dy, "scale": fr.scale,
+                                     "quality": fr.quality}
+    except SafetyAbort as exc:
+        report["error"] = f"aborted: {exc}"
+    finally:
+        report["finished_utc"] = utc_now()
+        write_json(out_dir / f"restore_{report['started_utc'].replace(':', '')}.json", report)
+    return report
+
+
+def load_views(home_file: Path) -> dict[str, Any]:
+    """``{"views": {name: view}, "default": name}``; the old flat format
+    (one view at the top level) is read as the view ``day1``."""
+    if not home_file.exists():
+        return {"views": {}, "default": None}
+    data = json.loads(home_file.read_text(encoding="utf-8"))
+    if "views" not in data:
+        return {"views": {"day1": data}, "default": "day1"}
+    data.setdefault("default", next(iter(data["views"]), None))
+    return data
+
+
+def save_views(home_file: Path, data: dict[str, Any]) -> None:
+    home_file.parent.mkdir(parents=True, exist_ok=True)
+    home_file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def resolve_view(home_file: Path, target: str | None) -> tuple[str, dict[str, Any]]:
+    data = load_views(home_file)
+    name = target or data.get("default")
+    if not name or name not in data["views"]:
+        raise SystemExit(f"no view {name!r} in {home_file} (known: {sorted(data['views'])})")
+    return name, data["views"][name]
+
+
+def restore_from_home_file(rig: Rig, home_file: Path, m: KeyframeMap | None, model: MotionModel, *,
+                           target: str | None = None, sim: bool = False, out: Path | None = None,
+                           idle_watch_s: float = 0.0, cancel_event: Any = None) -> dict[str, Any]:
+    """Restore a named view of ``home.json`` (reference image relative to the
+    file, wide pose, zoom, optionally its own map directory)."""
+    if not home_file.exists():
+        raise SystemExit(f"no home definition in {home_file}")
+    name, view = resolve_view(home_file, target)
+    if view.get("map_dir"):
+        m = KeyframeMap.load(home_file.parent / view["map_dir"])
+    if m is None:
+        raise SystemExit(f"view {name!r} names no map and none was given")
+    report = run_restore(rig, m, model, wide_pose=(float(view["wide_pose"][0]), float(view["wide_pose"][1])),
+                         reference=home_file.parent / view["reference"], start_zoom=float(view["start_zoom"]),
+                         sim=sim, out=out, idle_watch_s=idle_watch_s, cancel_event=cancel_event)
+    report["target"] = name
+    report["summary"] = {
+        "target": name,
+        "idle_watch": report.get("idle_watch"),
+        "localization": {k: (report.get("localization") or {}).get(k) for k in ("success", "pan", "tilt", "inliers")},
+        "goto_ok": (report.get("goto") or {}).get("ok"),
+        "align": {k: (report.get("align") or {}).get(k) for k in ("status", "iterations", "final_dx", "final_dy")},
+        "final_check": report.get("final_check"),
+        "error": report.get("error"),
+    }
+    return report

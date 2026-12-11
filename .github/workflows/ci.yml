@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Privacy check (tracked files and the whole history)
+        run: |
+          python3 tools/privacy_check.py --all
+          python3 tools/privacy_check.py --history
+
+  tests-linux:
+    # Information only: the same suites on Linux arm64 and x86_64, where a few
+    # setup and zoom tests are known to fail (see docs/decisions.md and the
+    # roadmap). Runs only when started by hand, so a push does not show a red
+    # mark for a known gap. The required runs on macOS are in tests-macos.yml.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-latest]
+        end_stop: [camera, motor]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]'
+      - name: CPU and math libraries
+        run: |
+          grep -m1 -iE 'model name|^CPU part' /proc/cpuinfo || true
+          python -c "import numpy; numpy.show_config()" | grep -i 'name' | head -2
+      - name: Simulator tests on ${{ matrix.os }} (end-stop model ${{ matrix.end_stop }})
+        env:
+          PTZ_SIM_END_STOP: ${{ matrix.end_stop }}
+        run: pytest

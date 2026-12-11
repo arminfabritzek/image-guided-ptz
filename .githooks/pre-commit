@@ -1,0 +1,5 @@
+#!/bin/sh
+# Rejects images/video, .env files, files over 1 MB, credentials/tokens,
+# private IP addresses and home-directory paths in the staged files.
+# Enable once per clone: git config core.hooksPath .githooks
+exec python3 "$(git rev-parse --show-toplevel)/tools/privacy_check.py"
