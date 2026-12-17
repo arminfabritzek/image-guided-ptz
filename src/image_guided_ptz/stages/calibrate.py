@@ -26,7 +26,7 @@ import numpy as np
 
 from image_guided_ptz import geometry as geo
 from image_guided_ptz.config import DATA_DIR
-from image_guided_ptz.control import return_home
+from image_guided_ptz.control import ZOOM_FIRST_PULSE_MS, _next_zoom_pulse_ms, return_home
 from image_guided_ptz.frames.base import Frame
 from image_guided_ptz.motion_model import AXIS_KEYS, AxisFit, MotionModel, ZoomFit, fit_axis
 from image_guided_ptz.session import Session
@@ -139,12 +139,16 @@ class Calibrator:
 
     # ----------------------------------------------------------- zoom stop
     def zoom_to_stop(self, direction: int, chunk_ms: int, max_pulses: int = 25) -> dict[str, Any]:
-        """Zoom until the scale stops changing; returns the chain of scales."""
+        """Zoom until the scale stops changing; returns the chain of scales. Pulses are
+        sized like ``control.zoom_to_stop`` (about 1.4x per step, ``chunk_ms`` at most):
+        a 1.5 s step is ~2x, and the next 2x pair at the tele end can fail to match, which
+        ends the measured zoom range early (simulator: 2.33x instead of over 3x)."""
         chain = []
         stalled = 0
+        pulse_ms = min(chunk_ms, ZOOM_FIRST_PULSE_MS)
         for _ in range(max_pulses):
             before = self.current()
-            rec = self.s.pulse(zoom=direction, duration_ms=chunk_ms, note="cal:zoom-stop")
+            rec = self.s.pulse(zoom=direction, duration_ms=pulse_ms, note="cal:zoom-stop")
             after = self.s.settled_frame()
             self.frame = after
             r = self.aligner.align(before.image, after.image)
@@ -155,7 +159,9 @@ class Calibrator:
                 # match on a featureless zoomed view (sim: scale 0.002 at 10x) is no measurement
                 implausible, scale = scale, None
             chain.append({"window_s": rec.effective_window_s, "scale": scale, "dx": r.pixel_dx, "dy": r.pixel_dy,
-                          "quality": r.quality, **({"implausible_scale": implausible} if implausible else {})})
+                          "quality": r.quality, "pulse_ms": pulse_ms,
+                          **({"implausible_scale": implausible} if implausible else {})})
+            pulse_ms = _next_zoom_pulse_ms(scale, rec.effective_window_s or pulse_ms / 1000.0, chunk_ms, pulse_ms)
             if scale is not None and abs(math.log(scale)) < 0.004:
                 stalled += 1
                 if stalled >= 2:

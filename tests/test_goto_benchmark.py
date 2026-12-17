@@ -125,3 +125,73 @@ def test_restore_from_home_file_after_ending_elsewhere(sim_map, tmp_path):
     assert fc["success"] and abs(fc["dx"]) <= 8 and abs(fc["dy"]) <= 8, rep["summary"]
     assert abs(fc["scale"] - 1) < 0.15
     assert list((tmp_path / "rep").glob("restore_*.json"))
+
+
+def test_goto_into_a_low_texture_view_ends_with_a_clear_failure(sim_map, tmp_path):
+    """A real-camera goto ended with ``ZeroDivisionError: float division by zero`` at a
+    keyframe that looked at an area of almost no texture. Here the fine alignment sees
+    such a view (plain, one small object): its match collapses onto one spot (scale 0).
+    The goto must end with a clear failure, without an exception and without driving
+    the camera on that match."""
+    import numpy as np
+
+    from image_guided_ptz.control import zoom_to_stop
+    from image_guided_ptz.session import Session
+    from image_guided_ptz.stages.goto import goto_pose
+    from image_guided_ptz.vision.align import FeatureAligner
+
+    class PlainTargetView(FeatureAligner):
+        """Once ``plain_view`` is set, the fine alignment sees a plain view with one
+        small object (a 24 px piece of the reference); the map localization (``align_features``) still sees the simulated view."""
+
+        plain_view = False
+
+        def align(self, reference, current, **kw):
+            if not self.plain_view:
+                return super().align(reference, current, **kw)
+            plain = np.full_like(current, 128)
+            plain[150:174, 250:274] = reference[176:200, 152:176]
+            return super().align(reference, plain, **kw)
+
+    map_dir, model = sim_map
+    m = KeyframeMap.load(map_dir)
+    rig = _sim_rig(seed=5, start_zoom=2.0, tilt_limits=(-45.0, 0.0), start_tilt=-8.0)
+    kf = m.keyframes[3]  # one row down and to the side of the start view
+    with Session(rig.driver, rig.frames, name="t", clock=rig.clock, out_dir=tmp_path / "s", install_signals=False,
+                 aligner=PlainTargetView()) as s:
+        zoom_to_stop(s, -1)
+        s.aligner.plain_view = True
+        res = goto_pose(s, m, model, (kf.pan, kf.tilt), current=(0.0, -8.0))
+        visual_pulses = [e for e in s.events if e["event"] == "pulse_intent" and "visual" in e.get("note", "")]
+    assert res["ok"] is False
+    assert res["visual"]["status"] == "lost", res["visual"]
+    assert not visual_pulses, visual_pulses
+
+
+def test_visual_align_does_not_steer_on_a_match_wider_than_the_wide_stop(sim_map, tmp_path):
+    """A degenerate match can also come back with a small, non-zero scale (0.001-0.25 in
+    the simulator for plain views). The visual alignment then believed the camera far
+    wider than its wide stop and sent maximal pulses (2 s each, seen on a real camera
+    before the division by zero). Such a match counts as lost; no pulse is sent."""
+    import dataclasses
+
+    from image_guided_ptz.control import AlignConfig, visual_align, zoom_to_stop
+    from image_guided_ptz.session import Session
+    from image_guided_ptz.vision.align import FeatureAligner
+
+    class TinyScale(FeatureAligner):
+        def align(self, reference, current, **kw):
+            r = super().align(reference, current, **kw)
+            return dataclasses.replace(r, scale=0.2) if r.success else r
+
+    map_dir, model = sim_map
+    m = KeyframeMap.load(map_dir)
+    rig = _sim_rig(seed=5, start_zoom=2.0, tilt_limits=(-45.0, 0.0), start_tilt=-8.0)
+    with Session(rig.driver, rig.frames, name="t", clock=rig.clock, out_dir=tmp_path / "s", install_signals=False,
+                 aligner=TinyScale()) as s:
+        zoom_to_stop(s, -1)
+        pulses_before = len(s.pulses)
+        res = visual_align(s, m.image(m.keyframes[1]), model, focal_px=m.focal_wide_px, anchor=(0.6, 0.6),
+                           cfg=AlignConfig(match_zoom=False))
+        assert len(s.pulses) == pulses_before
+    assert res["status"] == "lost" and "degenerate" in res["last_reason"], res

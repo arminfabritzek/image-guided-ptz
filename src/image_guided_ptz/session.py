@@ -53,6 +53,13 @@ class Cancelled(KeyboardInterrupt):
     Ctrl-C - the session stops the camera and its return runs (not cancellable)."""
 
 
+class Preempted(BaseException):
+    """Another job takes the camera over (target following during a patrol visit):
+    the session stops the camera at the next pulse and does not run its return;
+    the camera stays where it is for the job that takes over. A BaseException, so
+    that no ``except Exception`` along the way mistakes it for a failed step."""
+
+
 @dataclass
 class StillCheck:
     still: bool
@@ -91,6 +98,7 @@ class Session:
         allow_textureless_start: bool = False,
         recovery_start: bool = False,
         cancel_event: Any = None,
+        preempt: Callable[[], bool] | None = None,
     ) -> None:
         self.driver = driver
         self.frames = frames
@@ -127,6 +135,10 @@ class Session:
         # Signal handlers only exist in the main thread; this is the stop path
         # for sessions run from a worker thread (Python API, web page)
         self.cancel_event = cancel_event
+        # ``preempt()`` true: the next pulse raises Preempted (checked after a stop
+        # request, so a stop always wins)
+        self.preempt = preempt
+        self.preempted = False
         self._exiting = False
         self.start_unverified = False
         # strict: a settle timeout raises NotSettled. Returns home and recoveries
@@ -215,7 +227,9 @@ class Session:
         if exc is not None:
             self.log("session_error", error=describe_exception(exc))
         try:
-            if self.return_home_enabled and self.home_fn is not None and self.start_frame is not None:
+            if isinstance(exc, Preempted):
+                self.log("return_home", skipped="preempted: the camera stays for the job that takes over")
+            elif self.return_home_enabled and self.home_fn is not None and self.start_frame is not None:
                 try:
                     self.home_result = self.home_fn(self)
                 except BaseException as home_exc:  # noqa: BLE001
@@ -276,6 +290,10 @@ class Session:
         if self.cancel_event is not None and self.cancel_event.is_set() and not self._exiting:
             self.log("cancelled", note=note)
             raise Cancelled("stop requested")
+        if self.preempt is not None and not self._exiting and self.preempt():
+            self.preempted = True
+            self.log("preempted", note=note)
+            raise Preempted("another job takes the camera over")
         self.check_external_motion()
         self.log("pulse_intent", pan=pan, tilt=tilt, zoom=zoom, duration_ms=duration_ms, speed=speed, note=note)
         try:
@@ -308,8 +326,14 @@ class Session:
             from image_guided_ptz import settle
 
             extra = settle.MAX_EXTRA_S if self.settle_max_extra_s is None else self.settle_max_extra_s
-            res = settle.wait_settled(self.read, self.clock.sleep, self.clock.now, min_s=min_s, max_extra_s=extra)
             last = self.pulses[-1] if self.pulses else None
+            # the sharpness before the move is a fair reference only if the zoom stayed (a
+            # zoom step changes the sharpness of the view itself), over every pulse since
+            moved = self.pulses[self._pulses_at_settled:]
+            ref = (settle.sharpness(self.last_settled.image)
+                   if self.last_settled is not None and moved and not any(p.zoom for p in moved) else None)
+            res = settle.wait_settled(self.read, self.clock.sleep, self.clock.now, min_s=min_s, max_extra_s=extra,
+                                      ref_sharpness=ref)
             entry = {"pulses_so_far": len(self.pulses), "min_s": min_s, **res.summary(),
                      "last_pulse": {k: getattr(last, k) for k in ("pan", "tilt", "zoom", "duration_ms")} if last else None}
             self.settle_log.append(entry)

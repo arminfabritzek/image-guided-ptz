@@ -29,8 +29,17 @@ def _shift(image: np.ndarray, dx: float, dy: float) -> np.ndarray:
     return cv2.warpAffine(image, transform, (image.shape[1], image.shape[0]), borderMode=cv2.BORDER_REFLECT)
 
 
+def test_akaze_without_opencv_support_is_a_clear_error(monkeypatch):
+    monkeypatch.delattr(cv2, "AKAZE_create", raising=False)
+    with pytest.raises(RuntimeError, match="does not provide AKAZE"):
+        FeatureAligner(method="akaze")
+
+
 @pytest.mark.parametrize("method", ["sift", "orb", "akaze"])
 def test_feature_alignment_recovers_translation(method, tmp_path):
+    if method == "akaze" and not hasattr(cv2, "AKAZE_create"):
+        # OpenCV 5 dropped AKAZE from the main package; the aligner says so (next test)
+        pytest.skip("this OpenCV build has no AKAZE")
     reference = _textured_scene()
     current = _shift(reference, 62.0, -31.0)
     debug_path = tmp_path / f"{method}.jpg"
@@ -97,3 +106,24 @@ def test_precomputed_features_round_trip(tmp_path):
     assert len(loaded) == len(feats) and loaded.method == "sift"
     result = aligner.align_features(loaded, aligner.extract(_shift(reference, -20, 10)))
     assert result.success and result.pixel_dx == pytest.approx(-20, abs=2)
+
+
+def _low_texture_view(reference: np.ndarray, at: tuple[int, int] = (150, 250)) -> np.ndarray:
+    """A plain view with one small object in it: a 16 px patch of ``reference``."""
+    current = np.full_like(reference, 128)
+    patch = reference[100:116, 200:216]
+    current[at[0]:at[0] + 16, at[1]:at[1] + 16] = patch
+    return current
+
+
+@pytest.mark.parametrize("at", [(150, 250), (60, 40), (190, 360)])
+def test_a_match_onto_one_spot_of_a_low_texture_view_is_not_a_success(small_world, at):
+    """Many features of a textured reference can match the few keypoints of an almost
+    plain view. RANSAC then fits a transform that maps the whole reference onto one spot
+    (scale 0). That is not an alignment: it was reported as a success, and the scale 0
+    ended in a division by zero in the visual alignment (seen once on a real camera)."""
+    _params, world = small_world
+    reference = world.render(0.0, -10.0, 1.0, noise=False)
+    result = FeatureAligner().align(reference, _low_texture_view(reference, at))
+    assert result.success is False, (result.inliers, result.scale)
+    assert "collapse" in result.reason

@@ -235,16 +235,11 @@ def test_a_small_zoom_inside_the_creation_tolerance_is_reported(place_dir):
     assert notes["nah"] is None and notes["fast-weit"] == rep["zoom_note"]
 
 
-def test_a_place_at_the_map_edge_is_never_saved_below_the_wide_stop(tmp_path):
-    """The README demo once created a place 4 deg inside the outermost keyframe with 3x
-    zoom; the final match of the zoomed reference against the wide one returned scale
-    0.31 while the camera had reached 2.93x, and the place was saved at 0.31x. The scale
-    must agree with the reached zoom, else the creation fails and nothing is saved."""
+def _demo_controller(tmp_path):
     import importlib.util
     from pathlib import Path
 
     from image_guided_ptz.api import PlaceController
-    from image_guided_ptz.stages.places import PlaceError
 
     root = Path(__file__).resolve().parents[1]
     spec = importlib.util.spec_from_file_location("sim_places_demo", root / "examples" / "sim_places_demo.py")
@@ -253,13 +248,205 @@ def test_a_place_at_the_map_edge_is_never_saved_below_the_wide_stop(tmp_path):
     spec.loader.exec_module(demo)
     data = tmp_path / "sim_setup"
     demo.build(data)
-    ctl = PlaceController(data, rig=demo.sim_rig())
+    return PlaceController(data, rig=demo.sim_rig())
+
+
+def test_a_place_at_the_map_edge_is_never_saved_below_the_wide_stop(tmp_path):
+    """The README demo once created a place 4 deg inside the outermost keyframe with 3x
+    zoom; the final match of the zoomed reference against the wide one returned scale
+    0.31 while the camera had reached 2.93x, and the place was saved at 0.31x. That match
+    collapsed onto two points; the aligner now rejects such matches (docs/decisions.md),
+    so the place is saved at the zoom the camera really has. Never below the wide stop."""
+    ctl = _demo_controller(tmp_path)
+    try:
+        kf = max(ctl.runner.m.keyframes, key=lambda k: k.pan - abs(k.tilt + 8.0))
+        rep = ctl.add_place_at_pose("Edge", kf.pan - 4.0, kf.tilt, 3.0, interval_min=None, dwell_s=0.0)
+        true_zoom = ctl.rig.sim_camera.true_pose()[2]
+        assert rep["place"]["zoom"] >= 1.0
+        assert abs(math.log(rep["place"]["zoom"] / true_zoom)) <= 0.10, (rep["place"]["zoom"], true_zoom)
+        assert all(p["zoom"] >= 1.0 for p in ctl.list_places())
+    finally:
+        ctl.close()
+
+
+def test_the_zoom_check_refuses_a_scale_that_disagrees_with_the_reached_zoom(tmp_path, monkeypatch):
+    """The guard of the fix above: the final match of the zoomed reference against the
+    wide one says 0.31x (the value of the old bug), the camera reached about 2.9x. The
+    creation fails, the camera zooms out and nothing is saved."""
+    import dataclasses
+
+    import image_guided_ptz.stages.places as places_mod
+    from image_guided_ptz.stages.places import PlaceError
+    from image_guided_ptz.vision import align as align_mod
+
+    armed = {"on": False}
+    real_align = align_mod.FeatureAligner.align
+    real_zoom = places_mod.zoom_closed_loop
+
+    def align(self, reference, current, **kw):
+        r = real_align(self, reference, current, **kw)
+        # the zoom check is the first match without an anchor after the zoom loop
+        if armed["on"] and "reference_anchor" not in kw:
+            armed["on"] = False
+            # an unrotated match, as a zoom step gives: a rotated one is not read as zoom
+            # at all (ZOOM_MAX_ROTATION_DEG), and with OpenCV 5 the real match here may fail
+            return dataclasses.replace(r, success=True, scale=0.31, rotation_deg=0.0)
+        return r
+
+    def zoom_then_arm(*a, **kw):
+        out = real_zoom(*a, **kw)
+        armed["on"] = True
+        return out
+
+    monkeypatch.setattr(align_mod.FeatureAligner, "align", align)
+    monkeypatch.setattr(places_mod, "zoom_closed_loop", zoom_then_arm)
+    ctl = _demo_controller(tmp_path)
     try:
         kf = max(ctl.runner.m.keyframes, key=lambda k: k.pan - abs(k.tilt + 8.0))
         with pytest.raises(PlaceError, match="zoom check failed"):
             ctl.add_place_at_pose("Edge", kf.pan - 4.0, kf.tilt, 3.0, interval_min=None, dwell_s=0.0)
-        assert all(p["zoom"] >= 1.0 for p in ctl.list_places())
         assert not any(p["slug"] == "edge" for p in ctl.list_places())
+        assert ctl.rig.sim_camera.true_pose()[2] == pytest.approx(1.0, abs=0.05)  # zoomed out again
+    finally:
+        ctl.close()
+
+
+def _zoom_loop_aligner(monkeypatch, fake):
+    """Replace the matches made inside the zoom loop by ``fake(result, n)`` (n counts
+    the loop's matches from 1); every other match is real."""
+    import image_guided_ptz.stages.places as places_mod
+    from image_guided_ptz.vision import align as align_mod
+
+    state = {"on": False, "n": 0}
+    real_align = align_mod.FeatureAligner.align
+    real_zoom = places_mod.zoom_closed_loop
+
+    def align(self, reference, current, **kw):
+        r = real_align(self, reference, current, **kw)
+        if state["on"]:
+            state["n"] += 1
+            return fake(r, state["n"])
+        return r
+
+    def zoom(*a, **kw):
+        state["on"] = True
+        try:
+            return real_zoom(*a, **kw)
+        finally:
+            state["on"] = False
+
+    monkeypatch.setattr(align_mod.FeatureAligner, "align", align)
+    monkeypatch.setattr(places_mod, "zoom_closed_loop", zoom)
+
+
+def test_the_zoom_loop_ignores_a_rotated_match(tmp_path, monkeypatch):
+    """With OpenCV 5 the first zoom step of a place at the map edge (2.7x) matched the
+    wide view at scale 1.43 rotated by 64 deg; the loop took it, zoomed on to the 10x
+    stop and saved the place at 2.87x. A zoom step never rotates the image: such a
+    match is no measurement, and the place is saved at the zoom the camera has."""
+    import dataclasses
+
+    def rotated(r, n):
+        if n == 2:  # the first match after the first zoom pulse (n == 1 is the start)
+            return dataclasses.replace(r, success=True, scale=1.43, rotation_deg=64.0, pixel_dx=8.0, pixel_dy=88.0)
+        return r
+
+    _zoom_loop_aligner(monkeypatch, rotated)
+    ctl = _demo_controller(tmp_path)
+    try:
+        kf = max(ctl.runner.m.keyframes, key=lambda k: k.pan - abs(k.tilt + 8.0))
+        rep = ctl.add_place_at_pose("Edge", kf.pan - 4.0, kf.tilt, 3.0, interval_min=None, dwell_s=0.0)
+        true_zoom = ctl.rig.sim_camera.true_pose()[2]
+        assert rep["zoom"]["steps"][0]["how"] != "wide", rep["zoom"]["steps"]
+        assert abs(math.log(rep["place"]["zoom"] / true_zoom)) <= 0.10, (rep["place"]["zoom"], true_zoom)
+        assert true_zoom < 4.0
+    finally:
+        ctl.close()
+
+
+def test_chain_steps_after_a_guessed_zoom_step_do_not_count_as_measured(tmp_path, monkeypatch):
+    """OpenCV 5 on x86: the first zoom step (to about 2.5x) matched neither the wide
+    view nor the frame before, so the loop guessed it from the model; three small steps
+    then matched the frame before ("chain"). A chain step measures only the change, so
+    the zoom still rests on the guess: with the final check finding no match either,
+    the place is not saved (it was saved at 3.03x with the camera at 3.61x)."""
+    import dataclasses
+
+    import image_guided_ptz.stages.places as places_mod
+    from image_guided_ptz.stages.places import PlaceError
+    from image_guided_ptz.vision import align as align_mod
+
+    def no_big_scale(r, n):  # matches across the big first step fail, small steps match
+        return dataclasses.replace(r, success=False, scale=None) if (r.scale or 1.0) > 1.5 else r
+
+    _zoom_loop_aligner(monkeypatch, no_big_scale)
+    real_align = align_mod.FeatureAligner.align
+    real_zoom = places_mod.zoom_closed_loop
+    seen = {"steps": None, "after": False}
+
+    def zoom(*a, **kw):
+        out = real_zoom(*a, **kw)
+        seen["steps"], seen["after"] = out["steps"], True
+        return out
+
+    def align(self, reference, current, **kw):
+        r = real_align(self, reference, current, **kw)
+        if seen["after"] and "reference_anchor" not in kw:  # the final zoom check
+            seen["after"] = False
+            return dataclasses.replace(r, success=False, scale=None)
+        return r
+
+    monkeypatch.setattr(places_mod, "zoom_closed_loop", zoom)
+    monkeypatch.setattr(align_mod.FeatureAligner, "align", align)
+    ctl = _demo_controller(tmp_path)
+    try:
+        kf = max(ctl.runner.m.keyframes, key=lambda k: k.pan - abs(k.tilt + 8.0))
+        with pytest.raises(PlaceError, match="could not be measured"):
+            ctl.add_place_at_pose("Edge", kf.pan - 4.0, kf.tilt, 3.0, interval_min=None, dwell_s=0.0)
+        hows = [st["how"] for st in seen["steps"]]
+        assert hows[0] == "model" and "chain" in hows and "wide" not in hows, hows
+        assert not any(p["slug"] == "edge" for p in ctl.list_places())
+    finally:
+        ctl.close()
+
+
+def test_a_place_is_not_saved_at_a_zoom_that_was_never_measured(tmp_path, monkeypatch):
+    """No match inside the zoom loop and none in the final check: the zoom is open loop
+    only (15-35 % off on a real camera). The creation fails, the camera zooms out and
+    nothing is saved."""
+    import dataclasses
+
+    from image_guided_ptz.stages.places import PlaceError
+
+    _zoom_loop_aligner(monkeypatch, lambda r, n: r if n == 1 else dataclasses.replace(r, success=False, scale=None))
+    import image_guided_ptz.stages.places as places_mod
+    from image_guided_ptz.vision import align as align_mod
+
+    real_align = align_mod.FeatureAligner.align
+    after_loop = {"on": False}
+    real_zoom = places_mod.zoom_closed_loop
+
+    def zoom(*a, **kw):
+        out = real_zoom(*a, **kw)
+        after_loop["on"] = True
+        return out
+
+    def align(self, reference, current, **kw):
+        r = real_align(self, reference, current, **kw)
+        if after_loop["on"] and "reference_anchor" not in kw:  # the final zoom check
+            after_loop["on"] = False
+            return dataclasses.replace(r, success=False, scale=None)
+        return r
+
+    monkeypatch.setattr(places_mod, "zoom_closed_loop", zoom)
+    monkeypatch.setattr(align_mod.FeatureAligner, "align", align)
+    ctl = _demo_controller(tmp_path)
+    try:
+        kf = max(ctl.runner.m.keyframes, key=lambda k: k.pan - abs(k.tilt + 8.0))
+        with pytest.raises(PlaceError, match="could not be measured"):
+            ctl.add_place_at_pose("Edge", kf.pan - 4.0, kf.tilt, 3.0, interval_min=None, dwell_s=0.0)
+        assert not any(p["slug"] == "edge" for p in ctl.list_places())
+        assert ctl.rig.sim_camera.true_pose()[2] == pytest.approx(1.0, abs=0.05)  # zoomed out again
     finally:
         ctl.close()
 
@@ -279,3 +466,32 @@ def test_going_home_accepts_a_residual_below_one_smallest_step(place_dir, monkey
     assert res["tolerance_px"]["tilt"] > 12.0
     fake["final_check"] = {"success": True, "dx": 2.0, "dy": 30.0, "scale": 1.0, "quality": 0.9}
     assert not runner.go_home(_rig())["ok"]  # the 25 px cap still holds
+
+
+def test_a_visit_logs_the_inliers_of_every_localization(place_dir, monkeypatch):
+    """For choosing localize's inlier minimum (15 or 25, docs/roadmap.md): every visit
+    logs each localization with its inliers, also the best below the minimum, and checks
+    one at the place's known pose after the wide alignment (error in degrees)."""
+    from image_guided_ptz.session import Session
+
+    logged = []
+    orig = Session.log
+
+    def spy(self, event, **data):
+        if event == "localize":
+            logged.append(data)
+        return orig(self, event, **data)
+
+    monkeypatch.setattr(Session, "log", spy)
+    runner = PlaceRunner(place_dir)
+    kf = runner.m.keyframes[-1]
+    runner.create(_rig(), "Weite", target_from_pose(runner.m, kf.pan, kf.tilt, 1.0), dwell_s=0.0)
+    logged.clear()
+    res = runner.visit(_rig(), PlaceStore(place_dir).get("weite"))
+    assert res["hit"], res
+    where = [d["where"] for d in logged]
+    assert where[0] == "start" and "aligned" in where, where
+    for d in logged:
+        assert d["max_inliers"] >= d["inliers"] and (not d["success"] or d["inliers"] >= 15), d
+    chk = next(d for d in logged if d["where"] == "aligned")
+    assert {k: v for k, v in chk.items() if k != "where"} == res["loc_check"] and chk["success"] and chk["error_deg"] < 1.0, chk

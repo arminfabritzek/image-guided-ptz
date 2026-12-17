@@ -255,6 +255,44 @@ def test_home_is_the_start_direction_and_never_computed(monkeypatch):
     assert [a["id"] for a in anchors] == [0, 3]  # not the home view (1), not the near walls (2, 4)
 
 
+def test_the_start_view_is_judged_per_full_overlap_against_its_own_map(monkeypatch):
+    # raw inliers depend on how much the neighbours overlap; the check reads them per
+    # full overlap and compares with the map's own median (the real camera gives ~5x
+    # the simulator's counts, so no fixed number fits both)
+    m = _fake_map(monkeypatch, {})
+    metrics = {0: (3, 300, 0.03, 600.0), 1: (3, 40, 0.05, 140.0), 2: (3, 60, 0.05, 80.0), 3: (3, 40, 0.05, None),
+               4: (3, 300, 0.05, 600.0)}
+    monkeypatch.setattr(st, "keyframe_metrics", lambda _m: {
+        k: {"edges": e, "inliers_median": i, "nonrot_median": n, "density_median": d}
+        for k, (e, i, n, d) in metrics.items()})
+    monkeypatch.setattr(st, "map_density", lambda _m: 170.0)
+    few_raw = st.check_home_view(m, (-30.0, 0.0))  # 40 raw inliers, but little overlap: 140 per overlap
+    assert few_raw["problems"] == [] and few_raw["density_median"] == 140.0
+    half_flat = st.check_home_view(m, (0.0, 0.0))  # 80 per overlap against 170: below 0.6
+    assert any("per full overlap" in x for x in half_flat["problems"]), half_flat
+    no_overlap = st.check_home_view(m, (30.0, 0.0))  # no neighbour overlaps enough: the raw count decides
+    assert any("40 median inliers" in x for x in no_overlap["problems"]), no_overlap
+
+
+def test_a_start_view_half_covered_by_a_flat_grey_sector_is_rejected(tmp_path, monkeypatch):
+    # a flat grey sector 32 deg wide, centred on the start direction: more than half
+    # the start image (58 deg wide) has no texture. A raw count could not tell this
+    # from a start view whose neighbours overlap little; the density can (0.34-0.44
+    # of the map on OpenCV 4.14 and 5.1, both end-stop models; start views of
+    # textured worlds 0.67-1.05)
+    import image_guided_ptz.session as sm
+    import image_guided_ptz.stages.common as cm
+
+    monkeypatch.setattr(sm, "SESSIONS_DIR", tmp_path / "s")
+    monkeypatch.setattr(cm, "REPORTS_DIR", tmp_path / "r")
+    monkeypatch.setattr(st, "STAGES", st.STAGES[:st.STAGES.index("home") + 1])
+    res = run_setup(_sim_rig(**SIM, blind_pan_sector=(-16.0, 16.0)), _cfg(tmp_path))
+    assert res["status"] == "failed", res
+    sel = json.loads((tmp_path / "rep" / "home_selection.json").read_text())
+    assert not sel["usable"] and any("per full overlap" in x for x in sel["check"]["problems"]), sel["check"]
+    assert sel["check"]["density_median"] < st.START_MIN_DENSITY_RATIO * sel["check"]["map_density"]
+
+
 def test_unusable_start_view_stops_with_instructions_then_set_home_completes(tmp_path, monkeypatch):
     rig = _sim_rig(**SIM)
     monkeypatch.setattr(st, "START_MAX_NONROT", -1.0)  # every view counts as a near wall

@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e '.[dev]'
+      - run: pip install -e '.[dev]' 'opencv-python-headless==5.1.0.95'  # the tested version (docs/decisions.md)
       - name: CPU and math libraries
         run: |
           grep -m1 -iE 'model name|^CPU part' /proc/cpuinfo || true

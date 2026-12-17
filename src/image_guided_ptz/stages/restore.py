@@ -2,7 +2,8 @@
 
 0. optional idle watch: frames only, no command - abort if the camera moves by
    itself (on a real camera something once moved it while no session was open),
-1. zoom out to the wide stop, 2. global relocalization against the map,
+1. zoom out to the wide stop, 2. global relocalization against the map (two frames
+must agree; when none does, tilt up in bounded steps until the map localizes),
 3. visual goto to the home direction at wide zoom, 4. zoom in to the home
 zoom, 5. visual alignment against the zoomed reference image.
 
@@ -21,12 +22,12 @@ from typing import Any
 
 import cv2
 
-from image_guided_ptz.control import AlignConfig, _zoom_by, visual_align, zoom_to_stop
-from image_guided_ptz.mapping import KeyframeMap, localize
+from image_guided_ptz.control import AlignConfig, _zoom_by, move_by, visual_align, zoom_to_stop
+from image_guided_ptz.mapping import KeyframeMap
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.session import SafetyAbort, Session
 from image_guided_ptz.stages.common import Rig, report_dir, utc_now, write_json
-from image_guided_ptz.stages.goto import goto_pose
+from image_guided_ptz.stages.goto import goto_pose, stable_localization
 
 
 def idle_watch(session: Session, seconds: float, *, interval_s: float = 2.0, threshold_px: float = 2.5) -> dict[str, Any]:
@@ -51,6 +52,29 @@ def idle_watch(session: Session, seconds: float, *, interval_s: float = 2.0, thr
            "max_shift_px": max(shifts) if shifts else None}
     session.log("idle_watch", **out)
     return out
+
+
+# lost at the wide stop: tilt up in steps of a third of the image height until the map
+# localizes (the manual recovery that worked on the real camera); home views lie near
+# the top of the map, a lost camera below it (it followed a target down, or a move ended
+# at a plain view)
+TILT_SEARCH_PULSES = 6
+TILT_SEARCH_STEP_FOV = 1 / 3
+
+
+def tilt_up_search(s: Session, m: KeyframeMap, model: MotionModel, failed: Any) -> tuple[Any, list[dict[str, Any]]]:
+    """Lost at the wide stop: tilt up in bounded steps, localize after each; stops at
+    the upper end stop. Returns the localization (failed if none) and the steps."""
+    step = TILT_SEARCH_STEP_FOV * m.vfov()
+    steps: list[dict[str, Any]] = []
+    loc = failed
+    for _ in range(TILT_SEARCH_PULSES):
+        mv = move_by(s, model, 0.0, step, detect_stall=True, label="restore:tilt-up")
+        loc, tried = stable_localization(s, m, where="restore:tilt-up")
+        steps.append({"tilt_deg": step, "stalled": mv.get("stalled"), "frames": tried, "success": loc.success})
+        if loc.success or mv.get("stalled"):
+            break
+    return loc, steps
 
 
 def run_restore(
@@ -85,7 +109,11 @@ def run_restore(
                 # near object swinging in the wind); zooming out was harmless - confirm stillness before any pan/tilt
                 report["start_unverified"] = True
                 report["stationarity_recheck"] = s.require_still().evidence
-            loc = localize(m, s.aligner, s.settled_or_new().image)
+            loc, tried = stable_localization(s, m, where="restore")
+            report["localization_frames"] = tried
+            if not loc.success:
+                loc, steps = tilt_up_search(s, m, model, loc)
+                report["tilt_search"] = steps
             report["localization"] = loc.to_dict()
             if not loc.success:
                 report["error"] = "global relocalization failed"

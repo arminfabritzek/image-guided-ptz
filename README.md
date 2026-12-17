@@ -15,16 +15,14 @@ https://github.com/user-attachments/assets/0e5b01ca-880e-492d-8409-ea02990853b5
   Every move is localized on that map and corrected in the image until the view matches.
 - **Places and a patrol on top.** Name a view (draw a rectangle or save the current view), then
   visit it on demand or on a schedule, from the command line, a local web page or Python.
+- **Target following.** An application with its own object detector sends one box per frame;
+  the camera moves and zooms to keep it centred and goes home when the target is gone.
 
 ## What's next
 
-- **Same results on Linux**: tests pass on macOS only so far; Linux arm64 and x86_64 come next.
-- **Target following**: an application with its own object detector sends one box per frame,
-  and the camera moves and zooms to keep it centred.
-- **Safer recovery**: fix a division by zero seen once while moving to a keyframe, and add a bounded
-  "tilt up until the map matches" fallback for going home.
-- **Smaller zoom steps** when zooming out, so every image pair stays easy to align.
+- **Linux x86_64**: one setup test still fails there (see Known limits).
 - **Maps that grow with the seasons**, so the camera finds its way through leaves, snow and light.
+- **Smaller zoom steps for visits and the setup** (creating a place already uses them).
 
 ## Quick start
 
@@ -50,7 +48,15 @@ cam = PlaceController("~/ptz-data/cam1")
 cam.add_listener(lambda ev: print(ev["place"], ev["hit"]))   # after every visit
 cam.go_to("Gate")                                           # blocks until the visit is done
 cam.start_patrol(); ...; cam.stop_patrol(); cam.close()
+
+# following: one call per analysed frame of your own detector
+ans = cam.follow((x0, y0, x1, y1), frame.shape, target_size=0.01)  # box in pixels
+cam.no_target()                                  # a frame without the target
 ```
+
+Following starts on the first box, takes over a running patrol or `go_to` visit, ends
+after 10 s without a box and returns home (`follow_started`, `target_lost`,
+`follow_ended` events). The package never knows what the target is.
 
 ## How it works
 
@@ -74,7 +80,7 @@ Details: [docs/how-it-works.md](docs/how-it-works.md).
 
 - **One setup command**, resumable in chunks: bring-up, pulse calibration, mechanical range,
   keyframe map from scratch, home view, zoom table, self-check, return home.
-- **Visual localization**: SIFT features (ORB/AKAZE available), pose graph, global
+- **Visual localization**: SIFT features (ORB available), pose graph, global
   relocalization from any view of the map.
 - **Places**: create from a rectangle on the overview, from a camera image or from the current
   view; each place keeps a wide and a zoomed reference image.
@@ -84,6 +90,9 @@ Details: [docs/how-it-works.md](docs/how-it-works.md).
 - **Safety first**: every pulse is at most 2 s with a stop in `finally`; a settled check after each
   pulse; motion we did not command aborts the session; end stops are found in the image; darkness
   stops the camera; every session returns to where it started. Credentials are never logged.
+- **No move on a single localization**: a move needs two frames that agree; long moves go in
+  parts with a new localization between; going home tilts up in small steps when the map does
+  not match.
 - **Simulator**: procedural scene, virtual clock, gear slack, coast, end stops, speed noise and
   zoom-dependent speed; all tests run against it (two end-stop models).
 
@@ -95,12 +104,13 @@ Details: [docs/how-it-works.md](docs/how-it-works.md).
   during snowfall).
 - **Zoomed places are slower and less certain.** Wide places took about 40 s per visit,
   zoomed places (2-3x) 55-90 s. Zoom relies on the zoom table measured during setup.
-- **Large zoom steps are marginal.** Aligning two images about 2x apart in zoom works only
-  just: in the simulator it needs a second capture even on a Mac (match quality 0.62), and on
-  x86_64 it fails. Smaller zoom steps are on the [roadmap](docs/roadmap.md).
-- **Tests are verified on macOS arm64 only.** The simulator pipeline is sensitive to tiny
-  rounding differences; on Linux (arm64 and x86_64) a few setup and zoom tests fail. Real-camera
-  runs so far were driven from a Mac; Linux (e.g. a Raspberry Pi) is untested.
+- **Needs OpenCV 5.1 or newer** (`opencv-python-headless>=5.1,<6`); the tests are not run with OpenCV 4.
+- **Tests pass on macOS arm64 and Linux arm64; on Linux x86_64 one fails.** The simulator
+  pipeline is sensitive to tiny rounding differences: on x86_64 the full setup test misses one
+  zoom level (with the camera end-stop model). Real-camera runs so far were driven from a Mac;
+  a real camera driven from Linux (e.g. a Raspberry Pi) is untested.
+- **Plain views.** A plain wall gives no localization; the camera then does not move on a guess
+  and may stop short of a target there.
 - **Setup takes 40-80 minutes** of camera time; the zoom part measures one level per chunk.
 - **The map is not updated yet.** It survived one night and a change of light, not seasons.
   Repetitive structure (railings, fences) can misplace single keyframes.
@@ -111,7 +121,7 @@ Details: [docs/how-it-works.md](docs/how-it-works.md).
 
 - [docs/how-it-works.md](docs/how-it-works.md): motion, vision, setup stages, places, safety
 - [docs/decisions.md](docs/decisions.md): decisions made while moving the code into this package
-- [docs/roadmap.md](docs/roadmap.md): Linux, maps across seasons, target following, faster setup and more
+- [docs/roadmap.md](docs/roadmap.md): maps across seasons, Linux x86_64, faster setup and more
 
 ## License
 

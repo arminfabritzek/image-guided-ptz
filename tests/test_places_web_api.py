@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import threading
 import urllib.error
 import urllib.request
@@ -11,7 +12,7 @@ from datetime import datetime
 import pytest
 
 from image_guided_ptz.api import Busy, PlaceController
-from image_guided_ptz.stages.places import Patrol
+from image_guided_ptz.stages.places import CREATE_ZOOM_OVER_LN, CREATE_ZOOM_UNDER_LN, Patrol
 from image_guided_ptz.web import WebApp, start_server
 
 from test_goto_benchmark import sim_map  # noqa: F401
@@ -87,7 +88,14 @@ def test_web_page_create_goto_patrol_stop(sim_map, tmp_path, monkeypatch):  # no
         assert st["job"]["state"] == "done", st["job"]
         places = _req(base, "/api/places")[1]
         assert [p["slug"] for p in places] == ["tor"] and len(places[0]["rect"]) == 4
-        assert 1.6 < places[0]["zoom"] < 2.1
+        # the drawn rect asks for about 2x; the zoom loop stops between 12 % wider and 3 %
+        # tighter than asked (CREATE_ZOOM_UNDER/OVER_LN); the place keeps the zoom its final
+        # check measured, which is the reached zoom within 1 % here (docs/decisions.md)
+        asked = places[0]["requested"]["zoom"]
+        assert 1.6 < asked < 2.1
+        reached = st["job"]["result"]["zoom"]["reached"]
+        assert -CREATE_ZOOM_UNDER_LN <= math.log(reached / asked) <= CREATE_ZOOM_OVER_LN, (reached, asked)
+        assert abs(math.log(places[0]["zoom"] / reached)) <= 0.01, (places[0]["zoom"], reached)
         assert _req(base, "/api/places/tor/reference.jpg")[0] == 200
         code, job = _req(base, "/api/places/tor/goto", {})
         assert code == 202

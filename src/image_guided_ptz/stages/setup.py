@@ -88,6 +88,13 @@ HOME_MAX_PX = 8.0  # final return to the home view: floor; the tolerance grows t
 NONROT_LIMIT = 0.2  # non-rotational part of neighbour homographies at which a view scores zero
 # start view usable as home (the user pointed the camera at what they want to watch):
 START_MIN_INLIERS = 50  # median inliers with the neighbours (real setup: home view 252)
+# Raw inliers depend on how far the neighbour keyframes overlap the view, so the check
+# reads them per full overlap (inliers / overlap, neighbours overlapping >= 15 %) and
+# compares with the same density over the whole map. Simulator: start views 0.67-0.81
+# of the map, a start view half covered by a flat grey sector 0.46-0.52; real camera
+# maps: home views 0.89 and 0.98, cables in front of a white wall 0.07-0.36.
+START_MIN_DENSITY_RATIO = 0.6
+DENSITY_MIN_OVERLAP = 0.15
 START_MAX_NONROT = 0.10  # near wall (real setup: a near wall 0.115; home view 0.076, distant views 0.03-0.05)
 START_MAX_OFFSET_FOV = 0.5  # the top-row keyframe used for the check lies within half an image of the start pan
 END_STOP_MARGIN_FOV = 0.5  # candidates at least half an image width away from a pan end stop
@@ -303,25 +310,49 @@ def _nonrot(h: Any, k: np.ndarray, ki: np.ndarray) -> float:
     return float(np.linalg.norm(mtx.T @ mtx - np.eye(3)))
 
 
+def _overlap(m: KeyframeMap, i: int, j: int) -> float:
+    """Share of the image two keyframes have in common, from their poses (0..1)."""
+    a, b = m.keyframes[i], m.keyframes[j]
+    return (max(0.0, 1.0 - abs(geo.wrap_deg(a.pan - b.pan)) / m.hfov())
+            * max(0.0, 1.0 - abs(a.tilt - b.tilt) / m.vfov()))
+
+
+def _edge_density(m: KeyframeMap, e: dict[str, Any]) -> float | None:
+    """Inliers of an edge per full overlap; None when the images overlap too little."""
+    f = _overlap(m, e["i"], e["j"])
+    return float(e.get("inliers") or 0) / f if f >= DENSITY_MIN_OVERLAP else None
+
+
+def map_density(m: KeyframeMap) -> float | None:
+    """Median inliers per full overlap over all matched neighbour pairs of the map."""
+    d = [x for e in m.edges if e.get("success") and (x := _edge_density(m, e)) is not None]
+    return statistics.median(d) if d else None
+
+
 def keyframe_metrics(m: KeyframeMap) -> dict[int, dict[str, Any]]:
     f = m.focal_wide_px
     k = np.array([[f, 0, m.width / 2], [0, f, m.height / 2], [0, 0, 1.0]])
     ki = np.linalg.inv(k)
-    per: dict[int, dict[str, list[float]]] = {kf.id: {"inliers": [], "nonrot": []} for kf in m.keyframes}
+    per: dict[int, dict[str, list[float]]] = {kf.id: {"inliers": [], "nonrot": [], "density": []}
+                                              for kf in m.keyframes}
     for e in m.edges:
         if not e.get("success") or e.get("H") is None:
             continue
         nr = _nonrot(e["H"], k, ki)
+        dens = _edge_density(m, e)
         for a in (e["i"], e["j"]):
             if a in per:
                 per[a]["inliers"].append(float(e.get("inliers") or 0))
                 per[a]["nonrot"].append(nr)
+                if dens is not None:
+                    per[a]["density"].append(dens)
     out: dict[int, dict[str, Any]] = {}
     for kid, d in per.items():
         out[kid] = {
             "edges": len(d["inliers"]),
             "inliers_median": statistics.median(d["inliers"]) if d["inliers"] else 0.0,
             "nonrot_median": statistics.median(d["nonrot"]) if d["nonrot"] else float("inf"),
+            "density_median": statistics.median(d["density"]) if d["density"] else None,
         }
     return out
 
@@ -388,12 +419,22 @@ def check_home_view(m: KeyframeMap, pose: tuple[float, float]) -> dict[str, Any]
     problems = []
     if offset > START_MAX_OFFSET_FOV * hf:
         problems.append(f"no top-row keyframe within half an image of pan {pose[0]:.1f} ({offset:.1f} deg away)")
-    if c.get("edges", 0) < 2 or c.get("inliers_median", 0) < START_MIN_INLIERS:
-        problems.append(f"too few stable features ({c.get('inliers_median', 0):.0f} median inliers)")
+    dens = c.get("density_median")
+    ref = map_density(m) if dens is not None else None
+    if c.get("edges", 0) < 2:
+        problems.append(f"too few stable features ({c.get('edges', 0)} matched neighbours)")
+    elif dens is None or ref is None:
+        # no neighbour overlaps enough to read a density: the raw count decides
+        if c.get("inliers_median", 0) < START_MIN_INLIERS:
+            problems.append(f"too few stable features ({c.get('inliers_median', 0):.0f} median inliers)")
+    elif dens < START_MIN_INLIERS or dens < START_MIN_DENSITY_RATIO * ref:
+        problems.append(f"too few stable features ({dens:.0f} inliers per full overlap, "
+                        f"the map's median is {ref:.0f})")
     if c.get("nonrot_median", float("inf")) > START_MAX_NONROT:
         problems.append(f"near wall / strong parallax (non-rotational error {c.get('nonrot_median', float('inf')):.3f})")
     return {"keyframe": c["id"], "keyframe_pose": [c["pan"], c["tilt"]], "offset_deg": offset,
-            "inliers_median": c.get("inliers_median"), "nonrot_median": c.get("nonrot_median"), "problems": problems}
+            "inliers_median": c.get("inliers_median"), "nonrot_median": c.get("nonrot_median"),
+            "density_median": dens, "map_density": ref, "problems": problems}
 
 
 def select_home(m: KeyframeMap, *, start_pose: tuple[float, float] | None = None,

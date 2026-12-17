@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from image_guided_ptz.control import AlignConfig, classify_final, visual_align
@@ -197,6 +199,8 @@ def test_paramcheck_same_direction_rounds(tmp_path):
 
 
 def test_first_zoom_out_records_the_start_zoom(tmp_path):
+    # with fixed 1.5 s pulses the first step from 3x was ~2x and, with OpenCV 5.1, gave too
+    # few matches; pulses sized from the measured zoom rate keep every step near 1.4x
     from image_guided_ptz.control import zoom_to_stop
     from image_guided_ptz.session import Session
 
@@ -205,9 +209,12 @@ def test_first_zoom_out_records_the_start_zoom(tmp_path):
     rig = _sim_rig(seed=7, start_zoom=3.0, start_tilt=-10.0)
     with Session(rig.driver, rig.frames, name="z", clock=rig.clock, out_dir=tmp_path, install_signals=False,
                  return_home=False) as s:
-        zoom_to_stop(s, -1)
+        out = zoom_to_stop(s, -1)
         assert s.start_zoom_estimate == pytest.approx(3.0, rel=0.1)
         assert s.wide_start_frame is not None
+    steps = [abs(math.log(c["scale"])) for c in out["chain"] if c["scale"]]
+    assert len(steps) == len(out["chain"]) and max(steps) <= 0.42, out["chain"]  # about 1.4x, never 2x
+    assert out["chain"][0]["pulse_ms"] < 1500 and out["chain"][-1]["pulse_ms"] == 1500  # full pulse at the stop
 
 
 def test_zoom_intercept_model_reproduces_slope_and_intercept():

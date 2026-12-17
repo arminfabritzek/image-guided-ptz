@@ -52,8 +52,11 @@ def _pulse_and_settle(rig, tmp_path, **session_kw):
         return s, frame, clean
 
 
-def test_settle_waits_out_latency_and_a_blur_tail(tmp_path):
-    slow = dict(seed=4, latency_s=0.6, blur_tail_s=0.8, blur_sigma=4.0)
+@pytest.mark.parametrize("seed", [4, 1, 10, 12])
+def test_settle_waits_out_latency_and_a_blur_tail(tmp_path, seed):
+    # two smeared frames early in the tail can look alike; without SMEAR_SUSPECT_RATIO
+    # seeds 1, 10 and 12 took a smeared frame with OpenCV 4, all four with OpenCV 5
+    slow = dict(seed=seed, latency_s=0.6, blur_tail_s=0.8, blur_sigma=4.0)
     # legacy fixed wait: the frame is still smeared
     s, frame, clean = _pulse_and_settle(_sim_rig(**slow), tmp_path / "a", settle_s=0.5, settle_check=False)
     assert settle.sharpness(frame.image) < 0.8 * settle.sharpness(clean)

@@ -46,6 +46,14 @@ ZOOM_REF_RADIUS = 0.5
 FULL_MIN_RESPONSE = 0.1  # whole-image peak below this: its shift is noise (a real-camera run: 25-88 px at 0.01-0.03)
 INTERVAL_S = 0.25  # between reads (plus the read time itself)
 MAX_EXTRA_S = 6.0  # cap after the minimum wait
+# A frame far less sharp than the settled frame before the move may still be smeared:
+# two smeared frames early in a blur tail can look alike (simulator, blur tail 0.8 s:
+# sharpness 3-4 against 45 settled; without this rule 3 of the 4 test worlds took a
+# smeared frame with OpenCV 4, all 4 with OpenCV 5).
+# Such a frame counts as settled only after a second still pair in a row; a view that
+# is just less textured costs one more read. The session passes the reference only
+# after a pan or tilt move: a zoom step changes the sharpness of the view itself.
+SMEAR_SUSPECT_RATIO = 0.5
 
 # Calibrated on 174 consecutive frame pairs of the still SV3C (a guard
 # recording, wide and 3x): the half-resolution Laplacian variance changed by a
@@ -274,13 +282,17 @@ class SettleResult:
 
 def wait_settled(read: Any, sleep: Any, now: Any, *, min_s: float, max_extra_s: float = MAX_EXTRA_S,
                  interval_s: float = INTERVAL_S, shift_max_px: float = SHIFT_MAX_PX,
-                 sharpness_change_max: float = SHARPNESS_CHANGE_MAX) -> SettleResult:
-    """``read()`` returns a Frame, ``sleep(s)`` waits, ``now()`` is the clock."""
+                 sharpness_change_max: float = SHARPNESS_CHANGE_MAX,
+                 ref_sharpness: float | None = None) -> SettleResult:
+    """``read()`` returns a Frame, ``sleep(s)`` waits, ``now()`` is the clock.
+    ``ref_sharpness``: sharpness of the settled frame before the move (see
+    ``SMEAR_SUSPECT_RATIO``)."""
     t0 = now()
     sleep(min_s)
     prev = read()
     before = None
     reads, identical = 1, 0
+    confirmed = 0  # still pairs in a row
     history: list[dict[str, Any]] = []
     deadline = t0 + min_s + max_extra_s
     while True:
@@ -296,7 +308,13 @@ def wait_settled(read: Any, sleep: Any, now: Any, *, min_s: float, max_extra_s: 
             identical += 1
             continue  # a cached snapshot: wait for a new capture
         if is_settled(c, shift_max_px=shift_max_px, sharpness_change_max=sharpness_change_max):
-            return SettleResult(cur, True, now() - t0, reads, identical, history, prev)
+            confirmed += 1
+            suspect = bool(ref_sharpness and c["sharpness"][1] < SMEAR_SUSPECT_RATIO * ref_sharpness)
+            if not suspect or confirmed >= 2:
+                return SettleResult(cur, True, now() - t0, reads, identical, history, prev)
+            history[-1]["smear_suspect"] = True
+        else:
+            confirmed = 0
         before, prev = prev, cur
 
 

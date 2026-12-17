@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from image_guided_ptz.control import _zoom_by, return_home, zoom_to_stop
+from image_guided_ptz.control import _zoom_by, return_home, zoom_match_ok, zoom_to_stop
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.session import Session
 from image_guided_ptz.stages.common import Rig, report_dir, utc_now, write_json
@@ -387,7 +387,7 @@ def _zoom_from_wide(session: Session, model: MotionModel, wide: np.ndarray, targ
     _zoom_by(session, model, predicted)
     frame = session.settled_frame()
     r = session.aligner.align(wide, frame.image)
-    if r.success and r.scale and 0.5 < r.scale / target < 2.0:
+    if zoom_match_ok(r) and 0.5 < r.scale / target < 2.0:
         z, how = float(r.scale), "wide"
         gain = min(3.0, max(0.33, math.log(z) / predicted)) if z > 1.0 else gain
     else:
@@ -411,11 +411,11 @@ def _small_zoom_step(session: Session, wide: np.ndarray, z: float, direction: in
     session.pulse(zoom=direction, duration_ms=MIN_PULSE_MS, note="zoomspeed:small-step")
     frame = session.settled_frame()
     r = session.aligner.align(wide, frame.image)
-    if r.success and r.scale and 0.67 < r.scale / z < 1.5:
+    if zoom_match_ok(r) and 0.67 < r.scale / z < 1.5:
         z_new, how = float(r.scale), "wide"
     else:
         rc = session.aligner.align(prev.image, frame.image)
-        if rc.success and rc.scale and 0.67 < rc.scale < 1.5:
+        if zoom_match_ok(rc) and 0.67 < rc.scale < 1.5:
             z_new, how = z * float(rc.scale), "chain"
         else:
             z_new, how = z, "model"
@@ -712,7 +712,7 @@ def run_zoomcheck(
         a0 = s.settled_or_new()
         report["zoom_in"] = _zoom_by(s, mdl, math.log(mid_zoom))
         rz = s.aligner.align(a0.image, s.settled_frame().image)
-        zoom = float(rz.scale) if rz.success and rz.scale else None
+        zoom = float(rz.scale) if zoom_match_ok(rz) else None
         report["mid_zoom_reached"] = zoom
         if zoom is None:
             report["error"] = f"zoomed view does not match the wide view: {rz.reason}"

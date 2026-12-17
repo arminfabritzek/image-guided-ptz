@@ -222,6 +222,8 @@ class LocalizationResult:
     seconds: float = 0.0
     method: str = ""
     reason: str = ""
+    # most inliers of any keyframe match, also below ``min_inliers`` (for choosing that minimum)
+    max_inliers: int = 0
     alignment: AlignmentResult | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
@@ -262,8 +264,11 @@ def localize(
     h, w = image.shape[:2]
     best: LocalizationResult | None = None
     rejected = 0
+    max_inl = 0
     for kf in cands:
         r = aligner.align_features(m.features(kf), feats)
+        if r.success:
+            max_inl = max(max_inl, int(r.inliers or 0))
         if not r.success or r.homography is None or (r.inliers or 0) < min_inliers:
             continue
         zoom = kf.zoom * float(r.scale or 1.0)
@@ -283,8 +288,9 @@ def localize(
             best = cand
     if best is None:
         return LocalizationResult(False, candidates=len(cands), seconds=time.perf_counter() - t0, method=method,
-                                  reason=f"no plausible keyframe match ({rejected} rejected)")
+                                  reason=f"no plausible keyframe match ({rejected} rejected)", max_inliers=max_inl)
     best.seconds = time.perf_counter() - t0
+    best.max_inliers = max_inl
     return best
 
 

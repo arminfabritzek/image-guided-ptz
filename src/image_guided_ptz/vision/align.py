@@ -103,6 +103,15 @@ class Features:
         return cls(data["points"], data["sizes"], desc, w, h, method)
 
 
+# A transform that maps the reference onto (almost) one spot is no alignment. Many
+# features of a textured reference can match the few keypoints of an almost plain view;
+# RANSAC then fits such a collapsed transform with many "inliers" (scale 0 or nearly 0).
+# A homography needs four distinct points; a scale below 1:50 is far beyond any zoom
+# ratio between two views of the cameras this package drives (docs/decisions.md).
+MIN_DISTINCT_INLIER_POINTS = 4
+MIN_PLAUSIBLE_SCALE = 0.02
+
+
 class FeatureAligner:
     """Match SIFT/ORB/AKAZE features and estimate a robust image transform."""
 
@@ -263,8 +272,16 @@ class FeatureAligner:
         )
         finite = bool(np.isfinite(mapped).all()) and bool(np.isfinite(transform).all())
         plausible = abs(dx) <= cur.width * 1.5 and abs(dy) <= cur.height * 1.5
-        success = inliers >= self.min_inliers and finite and plausible
-        reason = "" if success else "transform failed geometry safety checks"
+        distinct = len(np.unique(points_cur[inlier_mask], axis=0))
+        collapsed = not (math.isfinite(scale) and scale >= MIN_PLAUSIBLE_SCALE) or distinct < MIN_DISTINCT_INLIER_POINTS
+        success = inliers >= self.min_inliers and finite and plausible and not collapsed
+        if success:
+            reason = ""
+        elif collapsed and inliers >= self.min_inliers:
+            reason = (f"transform collapses the reference onto {distinct} distinct point(s) "
+                      f"(scale {scale:.3g}, {inliers} inliers): no alignment")
+        else:
+            reason = "transform failed geometry safety checks"
         result = AlignmentResult(
             success=success,
             method=self.method,

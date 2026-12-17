@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e '.[dev]'
+      - run: pip install -e '.[dev]' 'opencv-python-headless==5.1.0.95'  # the tested version (docs/decisions.md)
       - name: Simulator tests (end-stop model ${{ matrix.end_stop }})
         env:
           PTZ_SIM_END_STOP: ${{ matrix.end_stop }}

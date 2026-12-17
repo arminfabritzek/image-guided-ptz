@@ -17,7 +17,7 @@ stable majority of the image so a swinging object does not block it.
 
 ## Position: vision
 
-- Classic features (SIFT by default; ORB and AKAZE available) and homographies
+- Classic features (SIFT by default; ORB available) and homographies
   under a pure-rotation pinhole model.
 - A keyframe map at the widest zoom with a pose graph gives map coordinates:
   pan relative to the start view, tilt as elevation.

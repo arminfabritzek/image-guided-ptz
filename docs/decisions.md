@@ -44,7 +44,13 @@ package (v0.1). The rule for v0.1: behaviour unchanged, except one small fix.
 
 ## Dependencies
 
-- OpenCV stays on 4.x: OpenCV 5 dropped AKAZE from the main package.
+- OpenCV 5.1 or newer 5.x (`opencv-python-headless>=5.1,<6`). The one application
+  that uses the package (WatchMyBirds) runs 5.1; testing a second major version
+  nobody uses cost a second set of results on three platforms, and green with 4.14
+  did not mean green with 5.1 (see "OpenCV 5" below). The suites run with 5.1 only, on
+  macOS arm64 (required), Linux arm64 and Linux x86_64. The GitHub workflows install
+  5.1.0.95 exactly, so a new 5.x release cannot change a result unnoticed. OpenCV 5 has
+  no AKAZE in the main package; `method="akaze"` gives a clear error.
 - `pytest` moved from the runtime dependencies into the `dev` extra.
 
 ## The one fix: a zoom rounded to 1.00x is reported
@@ -167,3 +173,543 @@ the patrol waited at home until its time budget ran out, and the test failed wit
 The test now pins the patrol's local time to noon (`Patrol.local`), inside the window
 it sets. Every assertion is unchanged; no code or threshold changed. The test passes
 with the machine's time zone set to evening, night and morning.
+
+## After v0.1: a match that collapses onto one spot is no alignment
+
+A real-camera goto ended with `ZeroDivisionError: float division by zero` while moving
+to a keyframe that looked at an area of almost no texture; the camera stayed at a wrong
+view. No traceback was recorded. The session journal shows the fine alignment running,
+with several maximal (2 s) pulses in changing directions just before the error.
+
+A mechanism that produces exactly this exception was found and fixed. Many features of a
+textured reference can match the few keypoints of an almost plain view. RANSAC then
+fits a transform that maps the whole reference onto one spot: many "inliers", scale 0
+(or nearly 0). The aligner reported that as a success. In the visual alignment a scale
+near 0 means a focal length near 0, so the angles came out huge and the pulses were
+clipped to their 2 s maximum; at exactly 0 the conversion from pixels to angles divided
+by zero. In the simulator, a plain view with one small object collapsed this way for
+about a quarter of the object positions tried, and gave scales between 0.001 and 0.25
+for many others; even two textured views 4x apart in zoom collapsed once.
+
+The fix has two parts:
+
+- The aligner rejects a collapsed transform: its inliers must land on at least four
+  distinct points of the current image (the minimum a homography needs) and its scale
+  must be at least 0.02 (1:50, beyond any zoom ratio between two views of the cameras
+  this package drives). The result says "transform collapses the reference onto N
+  distinct point(s)".
+- The visual alignment does not steer on a match that implies a zoom below half the
+  wide stop (only checked where the reference's focal length is known). Such a match
+  counts as lost, like a failed match, so the callers' existing recovery runs (goto
+  relocalizes globally and tries once more, then fails cleanly).
+
+Tests: `test_a_match_onto_one_spot_of_a_low_texture_view_is_not_a_success` (the aligner
+on a simulator view against a plain view with one small object, three positions),
+`test_goto_into_a_low_texture_view_ends_with_a_clear_failure` (a goto whose fine
+alignment sees such a view: before the fix it raised the same `ZeroDivisionError`, now
+it ends with `ok: false`, status "lost" and no fine-alignment pulse) and
+`test_visual_align_does_not_steer_on_a_match_wider_than_the_wide_stop` (a match with
+scale 0.2: before the fix 13 pulses, now none). No existing threshold or simulator
+parameter changed.
+
+One existing test changed, because the fix removed the cause it was written around.
+`test_a_place_at_the_map_edge_is_never_saved_below_the_wide_stop` (see "a place zoom is
+never below 1.0x" above) expected the creation to fail with "zoom check failed": its final
+match said 0.31x while the camera had reached 2.93x. That match was a collapsed one (9
+inliers on 2 distinct points); the aligner now rejects it, the existing rule for a
+missing final match keeps the zoom the closed loop measured, and the place is saved at
+2.93x (the simulated camera is at 2.94x). The test now asserts that: saved, never below
+1.0x, within 10 % of the camera's true zoom. The guard itself (a final scale that
+disagrees with the reached zoom fails the creation, zooms out and saves nothing) keeps
+its own test, `test_the_zoom_check_refuses_a_scale_that_disagrees_with_the_reached_zoom`,
+which injects the old 0.31x into that one match.
+
+## Target following in the package
+
+Design note for the first version of target following (roadmap "Target following",
+"Extending or holding a visit", "Priority rule"). The motion behaviour starts from the
+follow mode of WatchMyBirds (same author), which drives the same kind of camera today.
+
+### API
+
+- `PlaceController.follow(box, frame_shape, target_size)`: one call per analysed frame.
+  `box` is `(x0, y0, x1, y1)` in pixels of a frame of `frame_shape` (height, width[,
+  channels]); `target_size` is the wanted box **area** as a fraction of the frame area
+  (the meaning WatchMyBirds' `follow_zoom_target_pct` has; it passes 0.18). The call
+  never blocks: it stores the latest box and returns whether it was accepted
+  ("following", "patrol", "visit" or refused with "busy").
+- `no_target()`: the caller analysed a frame and saw nothing. The lost timeout keeps
+  running from the last box.
+- Events through `add_listener(fn, events=(...))`: "follow_started", "target_lost"
+  (no usable box for the timeout; the camera went home, the event carries the result of
+  the return) and "follow_ended" (stopped, or an error). Listeners added without
+  `events` get visit events only, as before.
+- `stop_following()`: end following now; the camera goes home.
+- `hold_visit(seconds)` extends the patrol's current dwell by that many seconds from now,
+  `hold_visit()` holds it until `release_visit()`. Every dwell is capped at
+  `PatrolConfig.max_hold_s` (600 s), so a forgotten hold cannot stop the patrol.
+- The package never sees what it follows: the caller selects one box (its class, its
+  confidence threshold) and decides the target size.
+
+### Who owns the camera
+
+Exactly one job drives the camera at a time; the existing controller lock stays the
+single owner.
+
+- Camera free: `follow()` starts a follow thread that takes the lock.
+- Patrol running: the patrol hands the camera to following within about a second
+  while it waits at home or dwells at a place (a long dwell does not delay it), and
+  also on the way to a place: the visit's session checks before every pulse and stops
+  the camera where it is (see "Taking a visit over on its way" below). After following
+  (target lost, camera home) the patrol goes on with its schedule.
+- A visit started with `go_to` is taken over too (see "A visit started with go_to"
+  below). Any other action (creating a place, going home, a pose measurement):
+  `follow()` is refused with "busy".
+- While following, every other action gets `Busy`, as before.
+
+### Taking a visit over on its way
+
+The first version let a visit drive, align and zoom to its place before following
+could take the camera (its dwell was already interruptible). On a real patrol a
+target seen on the way should not wait for that, so following now takes a visit over
+at the next pulse:
+
+- Signal: a separate `Preempted` from the session (not the stop request): a stop
+  request is checked first and still ends the patrol; `Preempted` is a
+  `BaseException`, so no `except Exception` on the way mistakes it for a failed step.
+- The session stops the camera and skips its return (the failed-visit zoom-out): the
+  camera stays where the target was seen.
+- Start state of the follower: the zoom the visit measured last (the zoom loop now
+  stores its measurement after every step, not only at its end) and the place's tilt.
+  If the zoom is unknown, the follower zooms out to the wide stop first, so its first
+  pulses cannot overshoot by the zoom factor.
+- Book-keeping: a taken-over visit is logged with `preempted` but does not count as a
+  visit, a failure or a miss (statistics skip it), and visit listeners do not get it.
+  The place becomes due again at once.
+- Limits: the target must show in two frames within the start window (one spurious
+  box does not cost a visit), and at most two approaches to a place in a row are
+  taken over; the third runs to the end (its dwell still hands over), and a full
+  visit of the place resets the count, so a patrol that runs all day keeps taking
+  approaches over. A detector that fires on every approach cannot keep a place
+  unvisited.
+- A visit started with `go_to` was not interrupted at first; it is now (next section).
+
+### A visit started with go_to
+
+`go_to` used to hold the camera to the end of its visit, and `follow()` answered
+"busy" meanwhile. The owner's decision: a target matters more than the visit that is
+running, whoever started it; the package should not keep a detected target waiting
+until a visit has ended (the plan was always "target seen: stay and follow"). So
+`go_to` now runs its visit with the same takeover check as a patrol approach:
+
+- The target must show in two frames within the start window (`PATROL_TAKEOVER_MIN_BOXES`),
+  then the session stops the camera at its next pulse; `follow()` answers "visit"
+  while this is pending and "following" afterwards.
+- Following runs inside `go_to` (the camera stays with one owner, no gap in which
+  another action could take it); after "target lost" or a stop it goes home, and
+  `go_to` returns the visit result with `preempted` and `follow` (how following
+  ended, with `home`). No "visit" event is sent for the taken-over visit, as in a
+  patrol.
+- There is no limit on takeovers here: `go_to` is one visit, and nothing is due again
+  afterwards.
+- A simulator test drives `go_to` to a place, shows a target after the third pulse
+  and checks the "visit" answer, following within 3 s of the target, no visit event,
+  the return home and an idle camera afterwards. Without the change it fails with
+  "camera busy (visiting ...)".
+- A safety stop while following ends following without the drive home (the camera
+  stays stopped where it is, as everywhere after a safety stop) and `go_to` raises it.
+  At first the listeners then got "follow_started" and nothing more, because only the
+  thread that follows alone sent an end event. Now following itself sends
+  "follow_ended" with `reason` "safety" and the error before the stop goes on up - in
+  `go_to`, in a patrol and alone, exactly once per run (a stop request: "interrupted";
+  a stop on the way home: the end event carries `home_error`). Following alone used to
+  report a safety stop as `reason` "error"; it is "safety" now. A simulator test makes
+  following raise a safety stop inside a taken-over `go_to` visit and checks the end
+  event, its reason, that the camera is not driven home and that it is free afterwards.
+
+### Motion behaviour, and what changed against the source
+
+Kept from the source:
+
+- Continuous correction from every usable box: pan/tilt towards the centre, zoom
+  towards the target size only once the box is centred.
+- A dead zone of 0.04 of the frame per axis (the source's `deadband` default).
+- A zoom dead zone: |ln(box area / target area)| <= 0.28, about the source's
+  0.05 band around 0.18 (0.13-0.23).
+- The lost timeout of 10 s, then back to the home view.
+- Never zoom in while the current zoom is unknown (the source locks zoom-in after manual
+  moves until it is back at the overview).
+
+Changed, and why:
+
+- Pulse lengths come from the calibrated motion model (speed, dead time, gear slack
+  on reversals, speed at zoom), the same model every other move of the package uses,
+  instead of the source's fixed "frame fractions per second" rates and fixed zoom pulse
+  (750 ms). A pulse is skipped when even the shortest one would overshoot by more than
+  the error (no jitter at high zoom). Pulses are capped at 1 s while following.
+- Pulses are sent as bounded pulses with a stop in `finally` (the package's driver rule),
+  pan then tilt, and the follower sends a stop when it ends for any reason. After an
+  error while following the camera goes home as after a loss ("follow ended", reason
+  "error"); after a safety stop it stays where it is.
+- Boxes that arrive sooner than 0.8 s after a pulse ended are not used (coast and frame
+  latency). The source measured its 0.8 s command cooldown from the start of a command
+  and could steer on frames taken during the move.
+- The zoom is measured in the image after every zoom pulse (scale of the background
+  between two frames), as the package does elsewhere, instead of an open-loop zoom
+  budget. The start zoom comes from the last known pose of the places runner (a visit or
+  home), else from one localization on the map if it shows a wide view; otherwise it
+  is unknown and the follower does not zoom in. Zoom never goes below the wide stop or
+  above the zoom the setup measured (`zoom_max`).
+- End stops are found in the image: when two pulses in a row on one axis did not move
+  the background (not the box: a moving target must not look like a stall), the
+  follower stops driving that way until it has to drive the other way. Both end-stop
+  models of the simulator are tested.
+- Going home after a lost target uses the package's map-based return (it measures where
+  the camera is) instead of a camera preset, which cheap cameras do not keep reliably.
+  It is slower; boxes that arrive while going home are not used.
+- Not taken over (yet): the source's predictive search after a loss (a few short pulses
+  along the last estimated target motion and one zoom-out before the timeout). The
+  package holds still until the timeout. This is open-loop motion on a guess; whether
+  the package should do it is open (docs/roadmap.md).
+
+### Tests
+
+`tests/test_follow.py`, all on the simulator with the virtual clock: a moving box is
+centred; the camera zooms towards the target size and its zoom estimate matches the
+simulated camera; a centred box with detector jitter sends no pulse; after the target is
+gone nothing is sent and following ends one timeout later; a target below the lowest
+tilt finds the end stop and is not pushed into it (both end-stop models); an error in
+the box source still leaves the camera stopped; following interrupts a patrol while it
+dwells, the camera goes home and the patrol visits the next place; a dwell is extended
+or held (and capped); `follow()` is refused while another action owns the camera,
+starts when the camera is free, and ends with "target lost" and a successful return
+home; a visit is taken over on its way (pan leg and zoom; the follower starts with the
+zoom the visit measured) and the place is visited afterwards; one spurious box takes
+nothing over; a detector that fires on every approach still lets the place be visited
+on the third; a stop pressed right after a takeover still ends the patrol at home.
+The visit tests trigger the target from a hook on the driver's pulses (after the n-th
+pulse of a visit). The target's box in these tests is computed from the simulated camera's true
+pose; nothing in the simulator was changed. The hold test compares times of the
+virtual clock with a margin of 1e-6 s: the clock sums float steps, and on x86_64 the
+capped hold measured 59.99999999999997 s for 60 s. The package's behaviour is the
+same on every platform; only the comparison was too exact.
+
+## After v0.1: the start view is judged per full overlap, against its own map
+
+The setup accepts the start direction as the home view only when its view has enough
+stable features. It read the median inliers of the nearest top-row keyframe with its
+neighbours and asked for at least 50. That number mixes two things: the texture of the
+view and how far the neighbour keyframes happen to overlap it. In the simulator the
+start views of the textured test worlds gave 45-85 raw inliers, depending on which
+neighbours the map had formed (4 of 12 runs over both worlds, OpenCV 4.14 and 5.1,
+fell below 50), while their texture was the same. A real camera gives about 5x the
+simulator's counts (real home views 241 and 434), so no fixed number fits both.
+
+The check now reads every neighbour edge per full overlap (inliers divided by the
+share of the image the two poses have in common; neighbours overlapping less than
+15 % are left out) and compares the start view's median with the same median over
+the whole map. It is usable from 0.6 of the map's median on, and never below 50 per
+full overlap. When no neighbour overlaps enough, the raw count decides as before.
+The near-wall check and the offset check are unchanged.
+
+The limit was not lowered to make the textured worlds pass; it is a different
+measure. Evidence:
+
+| Case | per full overlap / map median |
+|---|---|
+| simulator, start views of the two textured setup worlds (4.14 and 5.1, both end-stop models) | 0.67-1.05 |
+| simulator, a flat grey sector 32 deg wide on the start direction (4.14 and 5.1, both models) | 0.34-0.44 |
+| simulator, the same sector 28 deg wide (camera / motor model, 4.14 and 5.1) | 0.46-0.52 / 0.57-0.64 |
+| simulator, the same sector 16 deg wide (most of the image textured) | 0.86 |
+| two real camera maps, the home view | 0.89 and 0.98 |
+| two real camera maps, cables in front of a white wall, a wall in glare | 0.07-0.36 |
+| two real camera maps, distant trees and the sky in backlight | 0.61-0.75 |
+
+A 28 deg sector (about half the image) sits at the limit and is not a test case; with
+the motor model on 4.14 it passes at 0.64. A new test builds a setup with the 32 deg
+sector on the start direction and expects the start view to be refused with the
+density in its reason; a second test
+checks the three cases of the rule on a fake map. On the real maps the new rule would
+refuse some top-row views the raw count accepted (the cable and wall views); none of
+them is a useful home. Known limit: the check reads the nearest top-row keyframe, so a
+flat sector that this keyframe only half covers can still pass (a 40 deg sector on 5.1
+picked a keyframe 11 deg to the side and read 0.94). From about 36 deg on, the start
+frame of the simulator often cannot be localized at all and the setup fails before
+the home stage.
+
+## OpenCV 5
+
+An application that uses this package pins `opencv-python-headless` 5.1, so the
+package was first opened to `>=4.10,<6` and then set to `>=5.1,<6` (see
+"Dependencies"). The simulator suites were run with 5.1.0 on macOS
+arm64, Linux arm64 and Linux x86_64 (same numpy, same Python). OpenCV 5 computes
+features and matches a little differently; that showed three weak spots of the package
+that 4.x had hidden by chance, and a few decisions near a limit:
+
+- **A rotated match counted as a zoom measurement.** Creating a place at the edge of
+  the map, the first zoom step (to 2.7x) matched the wide view at scale 1.43, rotated
+  by 64 deg, with 13 inliers. The zoom loop took it, zoomed on to the 10x stop and
+  saved the place at 2.87x. A zoom step scales the image about its centre and never
+  rotates it, so every place that reads a two-frame match as a zoom (zoom loop,
+  zoom-to-stop chain, final zoom check of a new place, start zoom of a visit, zoom
+  stage of the setup, following) now ignores matches rotated by more than 10 deg
+  (`zoom_match_ok`, `ZOOM_MAX_ROTATION_DEG`). With 5.1 the place is now saved at
+  3.10x (camera: 3.11x).
+- **A place could be saved at a zoom nobody measured.** When the final check finds no
+  match, the zoom loop may now hold at most 0.25 (ln) of open-loop zoom since its last
+  step measured against the wide view; otherwise creating the place fails and nothing
+  is saved. A step measured only against the frame before ("chain") does not count as
+  measured: it gives the change, not the zoom. With 5.1 on x86 the first step to about
+  2.5x matched nothing, three chain steps followed, and the place was saved at 3.03x
+  with the camera at 3.61x; now it is refused there (see below).
+- **The settle check took a smeared frame.** Early in a blur tail two frames can be
+  smeared alike: all cells agree on "no motion" while the sharpness is 3-4 against 45
+  settled. Over 12 simulator worlds (one pulse each) this happened in worlds 1 and 10
+  with OpenCV 4 and in 1 and 12 with OpenCV 5; the test's own world failed with 5 only.
+  The cell vote is not the fault
+  (16 of 16 agreed), so it stays as it is; this also leaves the stillness check at the
+  start of a session and the motion guard unchanged. Instead, after a pan or tilt
+  move a frame much less sharp than the settled frame before the move (below half,
+  `SMEAR_SUSPECT_RATIO`) needs a second still pair in a row before it counts as
+  settled. A view that is just less textured costs one more read (and, if the second
+  pair does not come within the cap, a "not settled"; to watch in the camera test).
+  After a zoom step (any pulse since the last settled frame) the rule is off: zooming changes the sharpness of the view itself (in a first try
+  it also judged zoom steps, and the zoom stage of a setup world lost levels). The blur-tail test now runs four worlds; without the
+  rule 3 of them fail with OpenCV 4 and all 4 with OpenCV 5.
+- AKAZE: the test for AKAZE is skipped when OpenCV has no AKAZE (a new test checks the
+  clear error instead).
+- The web page test expected the created place below 2.1x. The drawn rect asks for
+  2.05x; creating stops between 12 % wider and 3 % tighter than asked
+  (`CREATE_ZOOM_UNDER_LN`, `CREATE_ZOOM_OVER_LN`) and saves the zoom its final check
+  measured. 5.1 reached 2.108x and measured 2.109x. The test now checks the reached
+  zoom against that band (taken from the job's result) and the saved zoom against the
+  reached one within 1 %, instead of a round 2.1x.
+- A test that injects a wrong final zoom check (0.31x) now injects it unrotated: with
+  5.1 the real match there can fail, and a failed or rotated match is not read as a
+  zoom, so the injected value never reached the check it tests.
+
+Still red with 5.1, and what was done:
+
+- The first zoom-out from 3x: the first 1.5 s step is a 2.1x change; with 4.x it
+  matched with 8 inliers (the minimum), with 5.1 there are 10 ratio-test matches (the
+  minimum is 12), so the start zoom stays unknown. This is the roadmap's "smaller zoom
+  steps when zooming out" and needs the real camera. **Marked as a known failure**
+  (`xfail(strict=True)`; red on all three platforms with both end-stop models).
+  Since built: see "smaller zoom steps when zooming out" below; the mark is gone.
+- The bring-up's return to a zoomed start view ends 1.17 deg off in tilt (test limit
+  1 deg; the test notes this return as open: the last correction at zoom uses the
+  prior model). **Marked as a known failure** the same way; the 1 deg limit stays.
+  Strict means: when either test passes, the suite fails, and the mark is removed.
+  The marks hide no new failure of the same test only in this sense: a mark accepts
+  any failure of its test, so the reason is checked again when the zoom-out work is
+  done. They are the only marked tests.
+- A map-extension test expected a view "far below" the original single map row not to
+  localize in the original map. The view sat at tilt -38 and still overlapped the row
+  (centre -8, image 34.5 deg high) by about 4 deg; with 5.1 the original map matched
+  that strip with 15 inliers (`localize`'s minimum) at a pose 3 deg off. The test's
+  premise was wrong, not the package: the view now sits 1 deg below the row's lower
+  edge (computed from the map), and the test passes on 5.1. That `localize` accepts
+  15 inliers while setup and map extension ask 25 is an open point in the roadmap.
+- The home view in the setup worlds: fixed by the density check above ("the start view
+  is judged per full overlap").
+- x86 only: creating a place at the map edge with 3x: the first zoom step (about 2.5x)
+  matches nothing, so the zoom is not known and the place is refused (two tests: the
+  map-edge test, and the rotated-match test, which never gets to its rotated match).
+  Like the first zoom-out, a smaller first zoom step is the camera-side answer.
+
+Measured with the package at "Zoom loop: a guessed step stays a guess" (Python 3.12,
+numpy 2.5.5; failed tests + errors, end-stop model camera / motor):
+
+| Platform | OpenCV 4.14 | OpenCV 5.1 |
+|---|---|---|
+| macOS arm64 | 0 / 0 | 5+5 / 3 |
+| Linux arm64 (container) | 0+5 / 0 | 3 / 4 |
+| Linux x86_64 (Ryzen) | 8 / 3+5 | 6 / 8+5 |
+
+The "+5" are the five tests of `test_setup_zoom_spots`, which share one setup that
+stops at the home stage. With the start-view density check (section "the start view
+is judged per full overlap") macOS with 5.1 is at 3 / 3: the first zoom-out, the
+bring-up's return to a zoomed start view and the map-extension view; Linux not rerun.
+With those handled as above and OpenCV 5.1 required, the current numbers (macOS 0 / 0,
+Linux arm64 0 / 1, Linux x86_64 3 / 7) are in the roadmap ("same results on Linux"). With 5.1 the reds are the items above, the home view, and
+zoom-table levels near their limit (a setup that ends "zoom incomplete").
+
+## After v0.1: smaller zoom steps when zooming out
+
+`zoom_to_stop` sent fixed 1.5 s zoom pulses. One pulse changes the zoom by about 1.7x on
+the real camera (calibrated zoom-out rate 0.36 ln/s) and about 2x in the simulator; two
+images that far apart match only just, and with OpenCV 5.1 the first step from 3x gave
+10 ratio-test matches (minimum 12), so the start zoom stayed unknown on every platform.
+
+Now the first pulse is 600 ms, and each next pulse is sized from the zoom rate the step
+before measured, so that one step changes the zoom by about 1.4x (`ZOOM_STEP_TARGET_LN`
+0.35; at least 300 ms, at most the old 1.5 s). At the stop the image no longer changes,
+the measured rate is zero and the pulse goes back to 1.5 s, so the end-of-zoom rule (two
+steps below 0.4 %) still sees full pulses. No threshold changed.
+
+The setup's zoom range measurement (`Calibrator.zoom_to_stop`: in to the tele stop, out
+to the wide stop) had the same fixed 1.5 s pulses and now sizes them the same way. Its
+fit (`fit_zoom`) already takes the median of ln change per second and a table over the
+cumulative window, so it does not need equal pulses. Found because
+`test_a_swinging_object_at_home_does_not_block_the_setup` (motor end stop) turned red
+with the first change alone: the simulator noise moved, the second 2x step into the tele
+range matched nothing, and the measured range ended at 2.33x (test: at least 3x). With
+both changes it passes again; the test is unchanged. On the real camera this changes
+the zoom measurement of a new setup (more, shorter zoom pulses); not run on the camera
+yet.
+
+Tests:
+- `test_first_zoom_out_records_the_start_zoom` passed with the change; as a strict
+  known failure it then failed the suite, so the mark is removed. It now also checks
+  the step size (every step at most |ln| 0.42, the last pulse at the stop is 1.5 s).
+- The bring-up test (1.17 deg tilt on the return to a zoomed start view) stays a
+  strict known failure: still red, its cause is the last correction at zoom, not the
+  zoom-out.
+- `test_a_small_zoom_inside_the_creation_tolerance_is_reported` turned red: a place
+  asked at 1.09x stays at the wide stop, and the final check matched two frames at the
+  wide stop with scale 0.99996, which the rule "never below 1.0x" refused. That is
+  noise of a match at the same zoom, not a zoom below the stop (the rule was written for
+  a wrong 0.31x match). A scale from 0.99 up to 1.0 now counts as the wide stop (1.0x,
+  `WIDE_STOP_NOISE_SCALE`); below 0.99 the creation still fails, and a place is still
+  never saved below 1.0x. The test itself is unchanged.
+
+Real camera: measured in the first daylight camera test (results in the roadmap).
+
+## After v0.1: every localization is logged with its inliers
+
+For the open point "one inlier minimum for localization (15 or 25)" (roadmap): logging
+only, no behaviour changes.
+- `LocalizationResult.max_inliers`: the most inliers of any keyframe match, also below
+  `min_inliers` (so a failed localization shows how close it was).
+- A visit writes one `localize` line into the session journal for every localization
+  (start, and start after zooming out), and following one for its start localization.
+- After the wide alignment the camera looks at the place's wide reference, a known pose.
+  The visit localizes that view once more with a low minimum (8) and logs inliers, pose
+  and the error in degrees against the place's pose (`loc_check` in the visit result).
+  This costs one feature match, no camera motion.
+- Test: `test_a_visit_logs_the_inliers_of_every_localization`.
+
+## After v0.1: going home: two frames must agree, then tilt up
+
+The first daylight camera test with target following found two ways the map-based
+return (`restore_from_home_file`, used by "go home", the patrol and following) went
+wrong. Both times following had ended looking down close to the camera:
+- With a person and a dog close in front of the camera, one wide frame localized with
+  43 inliers at a pose 18 deg off (tilt +6 instead of about -12); the return drove
+  further down and was lost. Many inliers did not protect against a wrong pose.
+- Without anyone in view, the camera looked at a plain green screen; frame by frame
+  the localization got 12-21 inliers, around the minimum of 15. The return takes one
+  frame and gave up when that frame was weak (three times); after a manual tilt up
+  the same return found home within 3 px.
+
+Now:
+- The wide view counts as localized when two of up to three fresh frames give poses
+  within 2 deg of each other, each with at least 15 inliers (`stable_localization`,
+  `LOC_FRAMES` 3, `LOC_AGREE_DEG` 2). It stops early when the frames left cannot make
+  a pair. A single wrong frame is no longer enough to drive.
+- When no two frames agree: up to six tilt pulses up of a third of the image height
+  (`tilt_up_search`), each through the session (`move_by` with end-stop detection),
+  the same check after each, and the normal return as soon as it agrees; it stops at
+  the upper end stop. If nothing agrees the result says so and the camera stays.
+  Up, because a home view lies near the top of the map and a lost camera below it
+  (it followed a target down, or a move ended at a plain view).
+- Costs one or two extra frame captures per return.
+
+Tests (`tests/test_restore_search.py`; red on the old code, green now, both end-stop
+models): the camera starts below the map's upper row on a plain area (the simulator's
+blurred region) where the old return gives up; with the search it tilts up twice and
+reaches home within 1 deg (at the first step three frames localized with 24-29 inliers
+and did not agree). Without the search pulses it stays where it is. A fake sequence of
+localizations checks the rule itself: one frame with 43 inliers and no partner is
+refused, two agreeing frames are accepted.
+
+## After v0.1: a residual of exactly 0 px is within the return tolerance
+
+`within_return_tolerance` read a missing residual as 99 px with `value or 99`, so a
+residual of exactly 0.0 px was taken as missing and the return as failed. A dry run of
+the home camera test hit it in the simulator (final check dx 0.27, dy 0.0 px, reported
+as not home). Now only a missing value (None) fails. Test:
+`test_a_return_that_ends_exactly_on_the_reference_counts_as_within_tolerance`.
+
+## After v0.1: no move on a single localization; long moves in parts
+
+In the first daylight camera test a goto of about 120 deg pan (driving to old map
+poses) ended its first leg at a plain view; one frame localized there at a wrong pose
+and the goto drove a second long pan on it, into the left end stop (the end-stop
+detection caught it and backed off). The home path's test the same day showed that
+single wide frames of one still view localize 3-7 deg apart even with 15-80 inliers,
+so neither a single frame nor a higher inlier minimum is a guard.
+
+Now, everywhere a localization sets off a move:
+- the localization needs two of up to three fresh frames of the still view within
+  2 deg (`goto.stable_localization`, moved there from the home path, which uses it
+  too): at the start of a goto without a known pose, after every goto leg, after a
+  lost visual alignment, and at the start of a place visit (`_wide_start`);
+- one goto leg moves at most 1.5 image widths in pan and 1.5 image heights in tilt
+  (`LEG_MAX_FOV`, same direction); a longer move goes in parts with a confirmed
+  localization after each, and a cut leg never ends the coarse phase;
+- a leg that met an end stop ends the coarse phase (no further leg on top of it);
+- when no two frames agree, nothing moves on that localization (the goto ends with
+  its error; the home path still has its tilt search).
+Costs one or two frame captures per localization.
+
+Tests (`tests/test_goto_confirm.py`): the first localization after a long move claims
+the camera is 100 deg short; on the old code the goto drives into the simulator's end
+stop (red), now the next two frames outvote it and the goto ends on the target (green).
+A 40 deg move with legs capped at half an image width goes in parts, each with two
+agreeing frames; frames that do not agree at the start end the goto before any pulse.
+`tests/test_restore_search.py` now patches `localize` in `goto` (where the check lives),
+same expectations.
+
+Two knock-on changes. The extra frame a confirmation reads shifts the simulator's
+per-frame noise, and three tests then failed. Two of them also fail on Linux x86 and
+were close to the edge before; the third showed a real gap:
+- Creating a place zooms in steps of at most about 1.4x (`zoom_closed_loop(...,
+  max_step_ln=ZOOM_STEP_TARGET_LN)`, as when zooming out). A first step of 2.5x
+  often matched neither the wide view nor the frame before, the zoom went open loop
+  and the place was refused or saved at a wrong zoom (the x86 note in
+  `zoom_closed_loop`). Only for creating, where the measured zoom is stored; visits and
+  the setup's zoom levels measure again every time and keep their steps (tried: the
+  follow takeover and zoom-speed tests depend on those).
+- On the way out `zoom_to_stop` now follows the zoom estimate step by step from a
+  known start (the visit's confirmed start localization gives it), so a job that takes
+  the camera over mid zoom-out gets the zoom instead of "unknown" (an unmeasured step
+  makes it unknown again). Seen in `test_following_takes_a_visit_over_on_its_way...`,
+  where the takeover now falls into the zoom-out. The end of `zoom_to_stop` no longer
+  applies the chain's scale a second time to a zoom-out that runs out of pulses before
+  the stop (`test_a_zoom_out_that_stops_short_of_the_stop_counts_its_steps_once`, red
+  before: 1.13x instead of 1.84x).
+
+## After v0.1: the inlier minimum stays at 15; agreement is the guard
+
+The roadmap left open whether `localize()` should ask for 25 inliers instead of 15.
+The first daylight camera test logged every localization (visits, home paths,
+following, setup) on one real camera, overcast, no snow:
+- Several frames of one still view (the home path's frames, goto legs): a frame
+  disagreed with the others by more than 2 deg in 11 of 20 cases at 15-24 inliers,
+  9 of 14 at 25-39, 9 of 40 at 40-99, and 0 of 106 at 100 or more.
+- A localization right after aligning on a place (known pose): more than 2 deg off in
+  2 of 5 at 15-24 inliers (one 30 deg), 2 of 2 at 25-39, 2 of 6 at 40-99 (one place
+  whose stored pose looks biased), 0 of 18 at 100 or more.
+- 21 localizations with 15-24 inliers were accepted and would be dropped with 25;
+  not all of them were right (see the first two points).
+25 would cut useful localizations and still accept wrong ones (25-39 is no better than
+15-24). What protects is agreement: no move on a single localization (section "no
+move on a single localization"). The minimum stays at 15; setup and map extension
+keep their 25 (they build the map and work at good views). Numbers from an
+evaluation of the test's logs (not in the repository); a small sample from one camera, one day.
+
+## After v0.1: a pan move over 180 deg goes through the map, not the short way round
+
+goto computed every pan move with `wrap_deg`, the short way round. Map pans run on
+without a wrap (the real map: -154 to +54 deg; a camera with 216 deg of pan, not
+endless), so a move of more than 180 deg went the other way, into the end stop. Seen
+in the setup's zoom stage on Linux ARM: from the first measuring spot at +104 deg to
+the next at -103 deg the goto drove +153 deg into the stop near +148, three times
+(the level at 3.8x then had no spot; `test_a_level_that_fails_at_a_spot_is_measured_at_the_next`).
+Now `goto.pan_delta` takes the short way round only when that way stays inside the
+map's pan extent (half an image width beyond the outer keyframes), or when the map
+goes all the way round (endless pan); otherwise the direct way. Tests:
+`test_a_move_over_180_deg_takes_the_way_through_the_map_not_the_short_way_round`,
+`test_an_endless_map_still_takes_the_short_way_round`. Other wraps in map extension
+and the setup self-check move within one map region; noted in the roadmap.

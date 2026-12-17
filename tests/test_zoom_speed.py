@@ -417,3 +417,18 @@ def _interp_rows_for_test(rows: list[tuple[float, float]], zoom: float) -> float
     lz = math.log(zoom)
     (z0, f0), (z1, f1) = pts[0], pts[-1]
     return f0 + (f1 - f0) * (lz - math.log(z0)) / (math.log(z1) - math.log(z0))
+
+
+def test_a_zoom_out_that_stops_short_of_the_stop_counts_its_steps_once(tmp_path):
+    """zoom_to_stop follows a known zoom estimate step by step on the way out. A zoom-out
+    that runs out of pulses before the stop must not apply the measured scale a second
+    time at the end (3x, two steps out to ~2.4x read as ~1.9x)."""
+    rig = _sim_rig(seed=5, start_zoom=3.0, tilt_limits=(-45.0, 0.0), start_tilt=-8.0)
+    with _session(rig, tmp_path) as s:
+        s.zoom_estimate = 3.0
+        res = zoom_to_stop(s, -1, chunk_ms=300, max_pulses=2)
+        true_zoom = math.exp(rig.sim_camera.state.ln_zoom)
+        assert true_zoom > 1.3, "the test needs a zoom-out that stops short of the wide stop"
+        assert s.zoom_estimate is not None
+        assert s.zoom_estimate == pytest.approx(3.0 * math.exp(res["total_ln_scale"]), rel=1e-6)
+        assert s.zoom_estimate == pytest.approx(true_zoom, rel=0.15)

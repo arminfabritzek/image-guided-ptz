@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "image-guided-ptz"
-version = "0.1.0"
+version = "0.2.0"
 description = "Vision-only setup, named places and patrol for PTZ cameras without position feedback"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -19,15 +19,15 @@ classifiers = [
     "Topic :: Multimedia :: Video :: Capture",
 ]
 dependencies = [
-    # 4.x: OpenCV 5 dropped AKAZE from the main package (docs/decisions.md)
-    "opencv-python-headless>=4.10,<5",
+    # 5.1, as the application that uses the package (docs/decisions.md, Dependencies)
+    "opencv-python-headless>=5.1,<6",
     "numpy>=1.26",
     "onvif-zeep>=0.2.12",
     "pyyaml>=6",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pytest-xdist>=3"]  # parallel runs: pytest -n 5
 
 [project.scripts]
 image-guided-ptz = "image_guided_ptz.cli:main"

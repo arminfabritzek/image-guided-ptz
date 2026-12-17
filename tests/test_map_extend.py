@@ -135,12 +135,18 @@ def test_extend_in_two_chunks_resumes_and_keeps_source(source_map, tmp_path):
     assert m.meta["source_keyframes"] == n_src and len(m.meta["extend_chunks"]) == 2
     assert (target / "mosaic.jpg").exists()
     assert not list((tmp_path / "r2").glob("*.jpg"))  # reports get JSON only
-    # a view far below the original single row now localizes, and only in the extended map
-    view = rig.sim_camera.world.render(-35.0, -38.0, 1.0)
+    # a view below the original single row, sharing no image with it, now localizes, and
+    # only in the extended map. The view used to sit at tilt -38, which still overlapped
+    # the row (centre -8, image 34.5 deg high) by about 4 deg; with OpenCV 5.1 the source
+    # map matched that strip with 15 inliers (the minimum) and the test failed on a false
+    # premise. Its top edge now lies 1 deg below the row's bottom edge.
+    src = KeyframeMap.load(src_dir)
+    tilt = min(k.tilt for k in src.keyframes) - src.vfov() - 1.0
+    view = rig.sim_camera.world.render(-35.0, tilt, 1.0)
     aligner = FeatureAligner()
-    assert not localize(KeyframeMap.load(src_dir), aligner, view).success
+    assert not localize(src, aligner, view).success
     loc = localize(m, aligner, view)
-    assert loc.success and loc.pan == pytest.approx(-35.0, abs=1.5) and loc.tilt == pytest.approx(-38.0, abs=1.5)
+    assert loc.success and loc.pan == pytest.approx(-35.0, abs=1.5) and loc.tilt == pytest.approx(tilt, abs=1.5)
 
 
 def _extend_twice(rig, model, target, src_dir, tmp_path):

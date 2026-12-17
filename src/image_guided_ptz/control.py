@@ -27,6 +27,20 @@ from image_guided_ptz.session import SafetyAbort, Session
 from image_guided_ptz.vision.align import AlignmentResult
 
 
+# lowest zoom (1 = wide stop) a match may imply in visual_align; below it the match is degenerate
+MIN_PLAUSIBLE_ZOOM = 0.5
+# A zoom step scales the image about (nearly) its centre and never rotates it. A match
+# of two frames of one zoom step that rotates them by more than this is a false match
+# (OpenCV 5: 13 inliers at 64 deg and scale 1.43 for a 2.67x step at a map edge)
+ZOOM_MAX_ROTATION_DEG = 10.0
+
+
+def zoom_match_ok(r: Any) -> bool:
+    """A match between two frames of a zoom step: successful, with a scale, not rotated."""
+    rot = getattr(r, "rotation_deg", None)
+    return bool(r.success and r.scale and rot is not None and abs(rot) <= ZOOM_MAX_ROTATION_DEG)
+
+
 @dataclass
 class AlignConfig:
     deadband_px: float = 3.0
@@ -107,8 +121,9 @@ def return_tolerance_px(quantum: dict[str, float] | None, cfg: AlignConfig | Non
 
 def within_return_tolerance(final_check: dict[str, Any], tolerance: dict[str, float]) -> bool:
     """A final check (success, dx, dy) within the per-axis tolerance of :func:`return_tolerance_px`."""
-    return bool(final_check.get("success") and abs(final_check.get("dx") or 99) <= tolerance["pan"]
-                and abs(final_check.get("dy") or 99) <= tolerance["tilt"])
+    dx, dy = final_check.get("dx"), final_check.get("dy")
+    return bool(final_check.get("success") and dx is not None and dy is not None
+                and abs(dx) <= tolerance["pan"] and abs(dy) <= tolerance["tilt"])
 
 
 def visual_align(
@@ -146,6 +161,7 @@ def visual_align(
     backoffs = {"pan": 0, "tilt": 0}
     at_stop: dict[str, int] = {}  # axis -> direction it cannot move any further (seen in this alignment)
     stalls = {"pan": 0, "tilt": 0}  # consecutive same-direction pulses that did not move the image
+    lost_reason = ""
     for iteration in range(cfg.max_iterations + 1):
         frame = session.settled_frame(cfg.settle_s)
         r = session.aligner.align(reference, frame.image, reference_anchor=anchor)
@@ -163,6 +179,14 @@ def visual_align(
             status = "lost"
             break
         assert r.pixel_dx is not None and r.pixel_dy is not None and r.scale is not None
+        if focal_px is not None and zoom_est * r.scale < MIN_PLAUSIBLE_ZOOM:
+            # the match says the camera sees a far wider view than its wide stop: a
+            # degenerate match (a real camera drove 2 s pulses on such matches and
+            # then divided by a zero scale), never something to steer on
+            entry["implausible_zoom"] = zoom_est * r.scale
+            lost_reason = f"match implies zoom {zoom_est * r.scale:.3g} (below {MIN_PLAUSIBLE_ZOOM}): degenerate match"
+            status = "lost"
+            break
         if prev is not None and pending:
             obs = {}
             for axis, direction, predicted, step_quantum, kind in pending:
@@ -317,7 +341,7 @@ def visual_align(
         "final_quality": final.get("quality"),
         "seconds": time.monotonic() - t0,
         "history": history,
-        "last_reason": last.reason if last is not None else "",
+        "last_reason": lost_reason or (last.reason if last is not None else ""),
     }
 
 
@@ -461,29 +485,60 @@ def return_home(session: Session, model: MotionModel | None = None, cfg: AlignCo
     return out
 
 
+# Zoom steps of ``zoom_to_stop``: each image pair of the chain changes the zoom by at
+# most about 1.4x. A fixed 1.5 s pulse changes it by ~1.7x on the real camera and ~2x in
+# the simulator; with OpenCV 5.1 a 2x pair from 3x gave 10 ratio-test matches (minimum
+# 12) and the start zoom stayed unknown (docs/decisions.md, smaller zoom steps).
+ZOOM_STEP_TARGET_LN = 0.35
+ZOOM_FIRST_PULSE_MS = 600  # before any rate is measured
+ZOOM_MIN_PULSE_MS = 300
+
+
+def _next_zoom_pulse_ms(scale: float | None, window_s: float, chunk_ms: int, current_ms: int) -> int:
+    """Pulse length for the next step from the zoom rate the last step measured."""
+    if scale is None:
+        return min(current_ms, chunk_ms)  # no measurement: stay small, a match failed
+    ln = abs(math.log(scale))
+    if window_s <= 0 or ln < 1e-6:
+        return chunk_ms
+    ms = ZOOM_STEP_TARGET_LN / (ln / window_s) * 1000.0
+    return int(max(ZOOM_MIN_PULSE_MS, min(chunk_ms, ms)))
+
+
 def zoom_to_stop(session: Session, direction: int, *, chunk_ms: int = 1500, max_pulses: int = 30) -> dict[str, Any]:
-    """Zoom until the image scale stops changing (two pulses below 0.4 %)."""
+    """Zoom until the image scale stops changing (two pulses below 0.4 %).
+
+    The first pulse is short; each next pulse is sized from the zoom rate the last step
+    measured so that one step stays near ``ZOOM_STEP_TARGET_LN`` (``chunk_ms`` is the
+    upper limit, reached at the stop where the image no longer changes).
+    """
     chain: list[dict[str, Any]] = []
     stalled = 0
     before = session.settled_or_new()
+    pulse_ms = min(chunk_ms, ZOOM_FIRST_PULSE_MS)
     for _ in range(max_pulses):
-        rec = session.pulse(zoom=direction, duration_ms=chunk_ms, note="zoom-stop")
+        rec = session.pulse(zoom=direction, duration_ms=pulse_ms, note="zoom-stop")
         after = session.settled_frame()
         r = session.aligner.align(before.image, after.image)
         retried = False
-        if not r.success:
+        if not zoom_match_ok(r):
             # one more capture of the same settled view (fresh sensor/JPEG noise): a big
             # zoom step can sit at the edge of what features match, and a dropped step
             # makes the start zoom silently wrong (sim: 1.42 instead of 3.0)
             again = session.read()
             r2 = session.aligner.align(before.image, again.image)
             retried = True
-            if r2.success:
+            if zoom_match_ok(r2):
                 r, after = r2, again
-        scale = r.scale if r.success else None
+        scale = r.scale if zoom_match_ok(r) else None
         chain.append({"window_s": rec.effective_window_s, "scale": scale, "dx": r.pixel_dx, "dy": r.pixel_dy,
-                      "quality": r.quality, "retried": retried})
+                      "quality": r.quality, "retried": retried, "pulse_ms": pulse_ms})
         before = after
+        if direction < 0 and session.zoom_estimate is not None:
+            # follow the measured steps on the way out: a job that takes the camera over
+            # mid zoom-out gets the zoom (a step without a measured scale: unknown again)
+            session.zoom_estimate = session.zoom_estimate * scale if scale else None
+        pulse_ms = _next_zoom_pulse_ms(scale, rec.effective_window_s or pulse_ms / 1000.0, chunk_ms, pulse_ms)
         if scale is not None and abs(math.log(scale)) < 0.004:
             stalled += 1
             if stalled >= 2:
@@ -505,8 +560,9 @@ def zoom_to_stop(session: Session, direction: int, *, chunk_ms: int = 1500, max_
                 else:
                     session.start_zoom_estimate = math.exp(-total_ln) if total_ln else 1.0
                     session.log("start_zoom", value=session.start_zoom_estimate)  # for a later recovery
-    elif session.zoom_estimate is not None:
+    elif direction > 0 and session.zoom_estimate is not None:
         session.zoom_estimate *= math.exp(total_ln)
+    # zooming out without reaching the stop: the estimate already followed every step
     return {"direction": direction, "pulses": len(chain), "chain": chain, "total_ln_scale": total_ln,
             "reached_stop": stalled >= 2, "chain_gap": gap}
 
