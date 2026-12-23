@@ -99,6 +99,7 @@ class Session:
         recovery_start: bool = False,
         cancel_event: Any = None,
         preempt: Callable[[], bool] | None = None,
+        known_start: bool = False,
     ) -> None:
         self.driver = driver
         self.frames = frames
@@ -139,6 +140,9 @@ class Session:
         # request, so a stop always wins)
         self.preempt = preempt
         self.preempted = False
+        # the caller knows where the still camera looks: no start check (two frames 2 s
+        # apart) and no start view to return to; one frame proves light and connection
+        self.known_start = known_start
         self._exiting = False
         self.start_unverified = False
         # strict: a settle timeout raises NotSettled. Returns home and recoveries
@@ -151,6 +155,9 @@ class Session:
         self.zoom_estimate: float | None = None  # current zoom if known (e.g. after reaching the wide stop)
         # (pan, tilt) offset from the start view in degrees, if a stage knows it visually
         self.pose_estimate: tuple[float, float] | None = None
+        # follows every pan/tilt pulse by calculation (stages.fast.DriveProgress), once
+        # the start is located; None: nobody asks
+        self.progress: Any = None
         # view at the wide stop in the start direction (taken right after zooming out,
         # before any pan/tilt): lets the return home align at wide zoom first
         self.wide_start_frame: Frame | None = None
@@ -170,6 +177,9 @@ class Session:
         self._journal = (self.out_dir / "journal.jsonl").open("a", encoding="utf-8")
         first = self.frames.read()
         self._check_light(first, "start")
+        if self.known_start:
+            self.log("known_start")
+            return self
         self.clock.sleep(self.still_wait_s)
         second = self.frames.read()
         check = self.still_check(first.image, second.image)
@@ -240,6 +250,8 @@ class Session:
                         pass
                 self.log("return_home", **(self.home_result or {}))
         finally:
+            if self.progress is not None:
+                self.progress.end()
             if self._journal:
                 self._journal.close()
                 self._journal = None
@@ -296,12 +308,17 @@ class Session:
             raise Preempted("another job takes the camera over")
         self.check_external_motion()
         self.log("pulse_intent", pan=pan, tilt=tilt, zoom=zoom, duration_ms=duration_ms, speed=speed, note=note)
+        turning = self.progress is not None and bool(pan or tilt)
+        if turning:
+            self.progress.begin_pulse(pan, tilt, duration_ms)
         try:
             record = self.driver.pulse(pan=pan, tilt=tilt, zoom=zoom, duration_ms=duration_ms, speed=speed, **kwargs)
         except BaseException as exc:
             last = getattr(self.driver, "last_record", None)
             self.log("pulse_failed", error=describe_exception(exc), record=last.to_dict() if last else None)
             raise
+        if turning:
+            self.progress.finish(record.effective_window_s)
         self.pulses.append(record)
         self.log("pulse_done", record=record.to_dict(), note=note)
         return record

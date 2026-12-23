@@ -1,0 +1,4 @@
+include CHANGELOG.md NOTICE .env.example
+recursive-include tests *.py
+recursive-include docs *.md
+recursive-include examples *.py

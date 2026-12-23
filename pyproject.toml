@@ -1,22 +1,27 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]  # license expression (PEP 639)
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "image-guided-ptz"
-version = "0.2.0"
-description = "Vision-only setup, named places and patrol for PTZ cameras without position feedback"
+version = "0.3.0"
+description = "Drive cheap PTZ cameras to named places, on patrol or after a target, steered only by the camera image"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{name = "Armin Fabritzek"}]
-keywords = ["ptz", "camera", "computer-vision", "opencv", "patrol"]
+keywords = ["ptz", "camera", "onvif", "computer-vision", "opencv", "visual-localization", "patrol", "tracking"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
-    "Operating System :: OS Independent",
     "Topic :: Multimedia :: Video :: Capture",
+    "Topic :: Scientific/Engineering :: Image Recognition",
 ]
 dependencies = [
     # 5.1, as the application that uses the package (docs/decisions.md, Dependencies)
@@ -28,6 +33,12 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-xdist>=3"]  # parallel runs: pytest -n 5
+
+[project.urls]
+Homepage = "https://github.com/arminfabritzek/image-guided-ptz"
+Documentation = "https://github.com/arminfabritzek/image-guided-ptz/tree/main/docs"
+Changelog = "https://github.com/arminfabritzek/image-guided-ptz/blob/main/CHANGELOG.md"
+Issues = "https://github.com/arminfabritzek/image-guided-ptz/issues"
 
 [project.scripts]
 image-guided-ptz = "image_guided_ptz.cli:main"

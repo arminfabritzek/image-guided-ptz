@@ -21,6 +21,9 @@ from image_guided_ptz.vision.align import FeatureAligner, brightness_stats
 
 MOTION_PX = 2.0
 ZOOM_SCALE = 0.005
+# pulses in one direction before an axis counts as not moving: the first after a reversal
+# only takes up the gear slack, and one pulse may not be enough for it
+MOVE_TRIES = 3
 
 
 def observed_motion(axis: str, result: Any) -> float | None:
@@ -127,16 +130,22 @@ def run_bringup(rig: Rig, *, pulse_ms: int = 300, out: Path | None = None, sim: 
                 tag = f"{axis}{'+' if direction > 0 else '-'}"
                 entry, before = _measure(session, aligner, before, axis, direction, pulse_ms, out, tag)
                 pulses.append(entry)
-            if not pulses[-2]["moved"] and pulses[-1]["moved"]:
+            plus_moved = pulses[-2]["moved"]
+            for _ in range(MOVE_TRIES - 1):
+                if pulses[-1]["moved"]:
+                    break
+                entry, before = _measure(session, aligner, before, axis, -1, pulse_ms, out, f"{axis}-")
+                pulses.append(entry)
+            if not plus_moved and pulses[-1]["moved"]:
                 # '+' was blocked by an end stop (the SV3C home view sits at the upper
                 # tilt stop). One more '-' pulse first (same direction, no slack), so the
-                # camera is two pulses off the stop, then '+' again, at most twice: the
+                # camera is two pulses off the stop, then '+' again, at most MOVE_TRIES times: the
                 # first '+' is a reversal and may only take up the gear slack (3 deg in
                 # the setup tests' simulator; one '-' pulse there leaves the camera ~1 deg
                 # off the stop and '+' runs straight back into it)
                 entry, before = _measure(session, aligner, before, axis, -1, pulse_ms, out, f"{axis}-away")
                 pulses.append(entry)
-                for _ in range(2):
+                for _ in range(MOVE_TRIES):
                     entry, before = _measure(session, aligner, before, axis, 1, pulse_ms, out, f"{axis}+")
                     entry["retry_after_end_stop"] = True
                     pulses.append(entry)
@@ -167,6 +176,12 @@ def run_bringup(rig: Rig, *, pulse_ms: int = 300, out: Path | None = None, sim: 
     report["summary"] = summarize(report)
     write_json(out / "bringup.json", report)
     return report
+
+
+def not_moving(summary: dict[str, Any], axes: tuple[str, ...] = ("pan", "tilt")) -> str:
+    """Which axes did not move in both directions, for a message; empty if all did."""
+    dead = [axis for axis in axes if not (summary.get(axis) or {}).get("moves")]
+    return f"{' and '.join(dead)}: no visible movement after {MOVE_TRIES} pulses" if dead else ""
 
 
 def summarize(report: dict[str, Any]) -> dict[str, Any]:

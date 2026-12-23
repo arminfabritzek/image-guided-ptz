@@ -35,10 +35,10 @@ package (v0.1). The rule for v0.1: behaviour unchanged, except one small fix.
 
 ## Paths
 
-- `data/`, `reports/` and `.env` are still resolved relative to the source tree,
+- `data/`, `reports/` and `.env` are resolved relative to the source tree,
   as in the test bench; this fits an editable install. The new environment
-  variable `IMAGE_GUIDED_PTZ_HOME` moves all three elsewhere. A better default for
-  a non-editable install is an open point (docs/roadmap.md).
+  variable `IMAGE_GUIDED_PTZ_HOME` moves all three elsewhere. For an installed
+  package see "0.3.0: data folder of an installed package".
 - The setup records the git commit of the source tree, not of
   `IMAGE_GUIDED_PTZ_HOME`.
 
@@ -60,7 +60,7 @@ Creating a place lets the reference be up to about 13 % wider than requested
 for, say, 1.09x therefore ends as a wide place at 1.00x without a single zoom
 pulse. That stays as it was; what is new:
 
-- The create report carries `zoom_note`, a short German warning with the
+- The create report carries `zoom_note`, a short warning with the
   requested and the actual zoom, also listed in `warnings`.
 - `PlaceController.list_places()` adds `zoom_note` per place (computed from the
   stored request, so older places get it too).
@@ -125,7 +125,8 @@ The macOS job runs automatically on pushes and pull requests to `main` only in
 the public repository (`github.repository` is checked); in a private copy or a
 fork it runs only when started by hand (`workflow_dispatch`), because macOS
 minutes count tenfold for private repositories. The README states both limits; the roadmap has the zoom-step fix, which needs
-a real-camera test. Making the pipeline robust on Linux is open.
+a real-camera test. Since 0.3.0 the Linux jobs are required too and start like the macOS job
+("0.3.0: the tele stop").
 
 ## After v0.1: return tolerance follows the smallest step
 
@@ -410,7 +411,8 @@ share of the image the two poses have in common; neighbours overlapping less tha
 15 % are left out) and compares the start view's median with the same median over
 the whole map. It is usable from 0.6 of the map's median on, and never below 50 per
 full overlap. When no neighbour overlaps enough, the raw count decides as before.
-The near-wall check and the offset check are unchanged.
+The near-wall check and the offset check are unchanged. (Since 0.3.0 only the three closest neighbours
+count, see "0.3.0: the start view is judged by its closest neighbours".)
 
 The limit was not lowered to make the textured worlds pass; it is a different
 measure. Evidence:
@@ -713,3 +715,196 @@ goes all the way round (endless pan); otherwise the direct way. Tests:
 `test_a_move_over_180_deg_takes_the_way_through_the_map_not_the_short_way_round`,
 `test_an_endless_map_still_takes_the_short_way_round`. Other wraps in map extension
 and the setup self-check move within one map region; noted in the roadmap.
+
+## 0.2.1: bug fixes only
+
+Found while planning the use of the public API inside another application. No new
+features; each fix has its own test.
+- `go_home` could end the calling program: a missing `home.json` or an unknown view raised
+  `SystemExit`. It is now `HomeViewError` (a `RuntimeError`); the command line keeps its
+  message and exit code.
+- `current_pose` was described with fields it does not return. The description is
+  corrected, the return value is unchanged.
+- The warning about a distorted map used a fixed pan of -100 deg from one camera. It now
+  comes from the map: it appears when views the map itself lists as misplaced lie within one
+  image width of the target.
+- README and roadmap gave different numbers for Linux. Both now carry the same measured
+  table, and a test compares them.
+
+The full suites ran on the commit with all code fixes and on 0.2.0 before them: the
+number of failures is the same on every platform.
+
+## After 0.2.1: fast drive and near search
+
+Why: on a small network storage device (4 slow cores) a drive over 60 degrees took 106 s,
+of which the motors ran 11.5 s. 60 s went into searching the whole map (15 s per frame,
+two frames each time), 24 s into waiting for still pictures.
+
+Measured on the real camera before building:
+- One command with pan and tilt together does not move it in any direction, and it halts
+  a running pan. So the axes run one after the other.
+- It ignores the command's timeout and does not stop when the connection is lost or the
+  sending process dies. So the 2 s limit per pulse stays, and long ways are chains of
+  pulses, each with its own stop. The gap between two pulses is about 0.03 s.
+- The picture is still 0.4-0.7 s after a stop; the wait of a session is 1.6 s or more.
+- Moves are 5-15 % shorter than the motion model says, steadily per direction.
+
+Decisions:
+- Start delay, coast and gear slack count once per chain: the camera is still turning
+  when the next pulse begins. Counting them per pulse gave 5-8 degrees too little on a
+  35 degree way in the simulator.
+- The near search stops at the first keyframe with 100 inliers. A near search has no
+  better match beside a wrong one, so a weaker result needs a second agreeing frame (fast
+  drive) or the whole map (everything else).
+- Home: nine corrections were counted on a real camera for one return. Two alignments ran
+  one after the other (a keyframe within 2 px, then the home picture within 6 px), both
+  against a tilt error of about 7 px, half of the smallest tilt step (14.5 px). Backing off and
+  coming again took 7 of the 9 pulses and ended at 5.9 px instead of 7.2 px. The fast return aligns
+  once, on the home picture, and does not back off; the return tolerance is unchanged.
+  The first version allowed no correction on the way: on the real camera a return over
+  79 degrees ended 6.3 degrees short, more than the alignment handles, and the careful
+  return took over (86 s). One correction is now allowed when the end is that far off.
+- A correction leaves an axis alone that is within 1 degree. On the real camera a drive
+  was 1.8 degrees off and within the tolerance; asking for 1.0 degree of tilt moved 3.4,
+  the end was 2.5 degrees off and the careful drive took over.
+- The alignment of a fast return tries for 6 px twice and then accepts the return
+  tolerance (one smallest step). On the real camera commands took up to 0.3 s instead of
+  0.03 s for a while, small steps became too long, the view swung around the goal and the
+  careful return took over (67 s for 23 degrees). The simulator does not show this, so
+  the test replays the pattern.
+- A fast drive is corrected only if it ends more than 2 degrees off, then twice at most;
+  the caller chooses what still counts as arrived (`tolerance_deg`). Before, an end 2.6
+  degrees off started the careful drive, which spent 50 s on steps larger than the error.
+  Aligning on a drawn spot and on the home picture now ends once the error is within one
+  smallest step.
+- `current_pose(near=, near_only=True)`: a weak match nearby is enough when a second look
+  confirms it. Before, each look searched the whole map again: up to 55 s on a NAS.
+- Visits use the fast drive too, but only for places at the widest view and only from a
+  known start (`go_to(start=)`, `run_patrol(start=)`). The end is the one of a fast
+  return: one alignment on the place's picture, and the usual hit check decides. No hit:
+  the careful visit follows. Zoomed places always take the careful way, because their
+  zoom steps start from an exact wide view.
+- `drive_progress()` follows careful drives as well, from the first located view on. It
+  adds the motion model's angle for every pulse and starts again from every located view.
+  An application can so show the drive that saves a drawn place (77 s on a NAS).
+- A patrol keeps the last direction that a picture confirmed. Before it drives from there
+  it takes one look nearby: somebody may have moved the camera during a long wait.
+
+## 0.3.0: the tele stop
+
+On Linux x86_64 the setup test ended with no zoom level measured. The chain of events:
+- The zoom range is measured by zooming in until two steps change the image scale by less than 0.4 %.
+  At the tele end few, coarse features are left, and the scale between two frames of the *same* view
+  scattered by 1-4 %. Two such steps in a row under 0.4 % came by luck; in the failing run they never
+  came, and 23 of 27 pulses pushed against the stop.
+- The zoom speed was the median over all steps that grew by more than 1 %. Most of them were scatter,
+  so it came out as 0.026 instead of about 0.6 per second.
+- Every later zoom pulse was therefore far too long, went past what can be matched, and no level could
+  be measured at any spot.
+
+Now a step at the tele end also counts as "did not move" when it is below 10 % of what the steps before
+predict for its pulse (8 % scale change at most), and such steps no longer count as zoom speed. The
+0.4 % rule, all acceptance limits of the setup and the wide stop are unchanged. In two recorded
+real-camera setups the scatter at the stop was 0.03 % and the slowest step that still moved made 13 % of
+the usual speed, so the result there is the same.
+
+Tests: `test_the_tele_stop_is_found_although_the_measured_scale_scatters` (red before, on every
+platform) and `test_a_slowing_zoom_is_not_taken_for_the_tele_stop` (the two real chains).
+
+## 0.3.0: data folder of an installed package
+
+An installed package used to put `data/`, `reports/` and `.env` two folders above itself, inside the
+Python environment, where the next environment loses them. The rules are now in docs/how-it-works.md,
+"Files and paths". Files are never moved automatically: they may be in use, and a wrong guess would be
+worse than a warning. The setup records the package version instead of a git commit when it does not run
+from a checkout; git would have named whatever repository surrounds the environment.
+
+## 0.3.0: English only
+
+Messages, the setup report and the web page were partly German. They are English now, without a language
+switch. Texts stored by an earlier setup (for example the reason for an incomplete zoom table) stay as
+they were written.
+
+## 0.3.0: look near the last direction first, also zoomed in or lost
+
+A visit that starts zoomed in searches near the last known direction, zooms out, and searches there again
+before it takes the whole map. Going home from a lost view does the same on its steps up. In the simulator
+(a map 220 deg wide) a zoomed-in start needs 0 instead of 4 whole-map searches with a right direction and 2
+with a wrong one; the way home from a lost view 4 to 5 instead of 5 to 6.
+
+The direction can be wrong (somebody moved the camera), and a similar-looking spot may match there:
+
+- Below 100 matching points a match near the direction decides nothing; the whole map is asked. This is the
+  limit the other near searches use. A look-alike above it would still be believed, as before.
+- On the way up every second step searches the whole map. With near searches only, a camera that can look
+  above its map tilted past it and stayed lost.
+- A wrong direction at the widest zoom costs one zoom-out (about 7 s) before the whole map is searched.
+
+Tests: `tests/test_wide_start.py`.
+
+## 0.3.0: a visit at a wrong zoom tries once more
+
+The first zoom step of a visit is up to 2 s long. When its picture matches neither the wide view nor the
+picture before, its zoom is a guess, and the visit can end well centred at a wrong zoom (simulator: 6.5x for
+a place at 4.8x). The fallback for a lost view now also covers this, with steps of at most 1.4x. Such a
+visit counted as missed before, so no successful visit changes. Small steps on every visit would avoid the
+second try, but they change every visit on a real camera and stay on the roadmap until tested there.
+
+Test: `test_a_visit_that_ends_at_a_wrong_zoom_tries_once_more`.
+
+## 0.3.0: gear slack in the bring-up
+
+The bring-up sends one 300 ms pulse per direction. The reversal pulse first takes up the gear slack, and
+with 3.5 deg of slack, or a slow axis, one pulse is not enough: a working axis was reported as dead and the
+setup ended. Now the bring-up repeats the same direction, three pulses at most, and so does the retry after
+an end stop. In the simulator (slack 3 to 4 deg, 4 to 6.5 deg/s, 150 bring-ups) 115 ended with "does not
+move" before and none now. An axis that cannot move is still reported, after three pulses.
+
+## 0.3.0: a place that drifts while it is saved
+
+After the zoom a new place is centred once more against the wide view. At 5x and more this match is often
+missing or wrong. A wrong one drove the camera up to 12 deg away, then the match was lost, and the place was
+saved there as a success. A place is now refused when centring ends "lost" after at least one pulse. "Lost"
+without a pulse stays allowed: it is the usual end at high zoom, and the camera still stands on the spot.
+
+Over 8 worlds and 16 places each, with two zoom timings, 13 of 249 saved places were more than 5 deg off
+before and none after. The price: of 23 places that ended this way, 4 stood within 1.2 deg by chance and
+are now refused too. The message says so and saving again usually works.
+
+A second case: a spot above the upper tilt stop is visible in the wide view, but the camera cannot centre
+on it. At 5x such a place was saved without the spot in the picture. It is refused when the spot's centre
+would be outside the zoomed picture. Wide places and moderate zooms are saved as before.
+
+Tests: `test_a_spot_beyond_the_end_stop_is_only_saved_if_the_picture_shows_it`,
+`test_a_saved_place_is_where_it_was_asked_for` and
+`test_losing_the_spot_while_centring_refuses_the_place_only_if_the_camera_moved`.
+
+## 0.3.0: the bring-up missed its way back
+
+The last zoom pulse of the bring-up ends just off the wide stop (simulator: 1.02 to 1.06x). When the return
+to the start view then fails, calibrate started from there and failed twice: no zoom pulse is small enough
+to get back to such a view. The setup now zooms to the wide stop after a missed return. The start view for
+the home is not affected, it is found on the map. Test:
+`test_a_missed_return_of_the_bringup_leaves_the_camera_at_the_wide_stop`.
+
+## 0.3.0: the start view is judged by its closest neighbours
+
+On a real camera the setup refused a good start view after 45 minutes. The three views beside it matched
+with 953, 613 and 531 inliers per full overlap. Four distant views matched as well, with 241 to 286, and
+pulled the median down to 286 (limit 325). Neighbours that do not match are not counted, so extra weak
+matches made the view look worse. On an older map of the same place only one distant view had matched, and
+the same view passed.
+
+The density and the near-wall check now use the three matched neighbours with the largest overlap. The
+limits, the map's median, the anchors and the zoom spots are unchanged. On four recorded maps all four start
+views pass (before: three), and four views with very few matches are still refused. In 48 simulated setups
+no bad view was newly accepted: with a grey sector 3 of 24 pass (before: 5), without one 23 of 24 (before:
+24). The one refused there reads 0.58, just below the limit of 0.6. `set-home` uses such a view all the same,
+and the message says so. Test: `test_weak_matches_from_far_neighbours_do_not_spoil_the_start_view`.
+
+## Open: a half-covered start view is not always recognised
+
+The setup rejects a start view with too few features (density below 0.6 of the map). In the simulator, with
+a featureless sector over more than half of the start view, it still accepts 2 of 12 worlds with the
+end-stop model `camera` and 1 of 12 with `motor`. The limit stays as it is: normal start views begin at
+0.58, and a new rule needs pictures of real cameras.

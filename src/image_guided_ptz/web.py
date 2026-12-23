@@ -73,7 +73,7 @@ class WebApp:
     def submit(self, kind: str, label: str, fn: Callable[[], Any]) -> Job:
         with self.lock:
             if self.current is not None or not self.jobs.empty() or self.ctl.busy:
-                raise Busy("Die Kamera ist beschäftigt: " + (self.current.label if self.current else "…"))
+                raise Busy("The camera is busy: " + (self.current.label if self.current else "…"))
             job = Job(kind, fn, label)
             self.jobs.put(job)
             self.history.append(job)
@@ -87,15 +87,15 @@ class WebApp:
             job.result = job.fn()
             job.state = "done"
         except KeyboardInterrupt:
-            # Ctrl-C or "sofort anhalten": the camera is stopped; drive home (a second Ctrl-C stops that too)
-            job.state, job.error = "interrupted", "angehalten"
+            # Ctrl-C or "stop now": the camera is stopped; drive home (a second Ctrl-C stops that too)
+            job.state, job.error = "interrupted", "stopped"
             if job.kind != "patrol":  # the patrol drives home itself
                 try:
                     self.ctl.go_home()
                 except KeyboardInterrupt:
-                    job.error = "angehalten (Heimfahrt abgebrochen, Kamera steht)"
+                    job.error = "stopped (drive home cancelled, the camera stands still)"
                 except Exception as exc:  # noqa: BLE001
-                    job.error = f"angehalten; Heimfahrt fehlgeschlagen: {describe_exception(exc)}"
+                    job.error = f"stopped; the drive home failed: {describe_exception(exc)}"
         except Exception as exc:  # noqa: BLE001
             job.state, job.error = "failed", describe_exception(exc)
             logger.warning("job %s failed: %s", job.label, job.error)
@@ -139,7 +139,7 @@ class WebApp:
         try:
             hv = self.ctl.runner.home_view()
             home = list(self.geom.pixel(*hv.wide_pose))
-        except (SystemExit, Exception):  # noqa: BLE001 - no home view: no initial scroll
+        except Exception:  # noqa: BLE001 - no home view: no initial scroll
             home = None
         return {**self.geom.to_dict(), "image_w": m.width, "image_h": m.height, "focal_wide_px": m.focal_wide_px,
                 "zoom_max": self.ctl.runner.zoom_max, "hfov": m.hfov(), "vfov": m.vfov(), "home": home}
@@ -170,7 +170,7 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
         def _host_ok(self) -> bool:
             if (self.headers.get("Host") or "").lower() in self._allowed_hosts():
                 return True
-            self._json(403, {"error": "fremder Host"})
+            self._json(403, {"error": "unknown host"})
             return False
 
         def _send(self, code: int, body: bytes, ctype: str) -> None:
@@ -193,26 +193,26 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
 
         def _body(self) -> dict[str, Any] | None:
             if not self.headers.get("Content-Type", "").startswith("application/json"):
-                self._json(415, {"error": "JSON erwartet"})
+                self._json(415, {"error": "JSON expected"})
                 return None
             origin = self.headers.get("Origin")
             if origin and urlparse(origin).netloc.lower() not in self._allowed_hosts():
-                self._json(403, {"error": "fremde Herkunft"})
+                self._json(403, {"error": "unknown origin"})
                 return None
             try:
                 n = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 n = -1
             if n < 0:
-                self._json(400, {"error": "ungültige Content-Length"})
+                self._json(400, {"error": "invalid Content-Length"})
                 return None
             if n > MAX_BODY:
-                self._json(413, {"error": "zu groß"})
+                self._json(413, {"error": "too large"})
                 return None
             try:
                 data = json.loads(self.rfile.read(n) or b"{}")
             except json.JSONDecodeError:
-                self._json(400, {"error": "kein gültiges JSON"})
+                self._json(400, {"error": "not valid JSON"})
                 return None
             return data if isinstance(data, dict) else {}
 
@@ -239,7 +239,7 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                     if rel:
                         self._file(ctl.data_dir / rel)
                     else:
-                        self._json(404, {"error": "noch kein Besuch"})
+                        self._json(404, {"error": "no visit yet"})
                 elif path.startswith("/api/places/") and path.endswith((".jpg",)):
                     parts = path.split("/")  # /api/places/<slug>/reference.jpg|wide.jpg
                     if len(parts) != 5 or not valid_slug(parts[3]) or parts[4] not in ("reference.jpg", "wide.jpg"):
@@ -265,30 +265,30 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                     name = str(body.get("name") or "").strip()
                     rect = [float(x) for x in body.get("rect") or []]
                     if not name or len(rect) != 4:
-                        self._json(400, {"error": "Name und Rechteck nötig"})
+                        self._json(400, {"error": "name and rectangle needed"})
                         return
                     sched = _schedule_args(body)
                     zoom = float(body["zoom"]) if body.get("zoom") else None
-                    job = app.submit("create", f"Ort „{name}“ anlegen",
+                    job = app.submit("create", f"create place “{name}”",
                                      lambda: ctl.add_place_from_overview(name, tuple(rect), zoom=zoom, **sched))
                     self._json(202, job.to_dict())
                 elif path == "/api/places/here":
                     name = str(body.get("name") or "").strip()
                     if not name:
-                        self._json(400, {"error": "Name nötig"})
+                        self._json(400, {"error": "name needed"})
                         return
                     sched = _schedule_args(body)
-                    job = app.submit("create", f"Aktuelle Ansicht als „{name}“ speichern",
+                    job = app.submit("create", f"save the current view as “{name}”",
                                      lambda: ctl.add_place_here(name, **sched))
                     self._json(202, job.to_dict())
                 elif path.startswith("/api/places/") and path.count("/") == 4:
                     _, _, _, slug, action = path.split("/")
                     if not valid_slug(slug):
-                        self._json(404, {"error": "unbekannter Ort"})
+                        self._json(404, {"error": "unknown place"})
                         return
                     p = ctl.store.get(slug)
                     if action == "goto":
-                        job = app.submit("goto", f"Fahrt zu „{p.name}“", lambda: ctl.go_to(slug))
+                        job = app.submit("goto", f"drive to “{p.name}”", lambda: ctl.go_to(slug))
                         self._json(202, job.to_dict())
                     elif action == "update":
                         sched = _schedule_args(body)
@@ -296,19 +296,19 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                                                          window=sched["window"], dwell_s=sched["dwell_s"]))
                     elif action == "delete":
                         if app.current is not None:
-                            raise Busy("Die Kamera ist beschäftigt")
+                            raise Busy("The camera is busy")
                         self._json(200, ctl.remove_place(slug))
                     else:
-                        self._json(404, {"error": "unbekannte Aktion"})
+                        self._json(404, {"error": "unknown action"})
                 elif path == "/api/home":
-                    job = app.submit("home", "Fahrt nach Hause", ctl.go_home)
+                    job = app.submit("home", "drive home", ctl.go_home)
                     self._json(202, job.to_dict())
                 elif path == "/api/patrol/start":
                     minutes = body.get("max_minutes")
                     cfg: dict[str, Any] = {}
                     if minutes not in (None, "", 0, "0"):
                         cfg["max_seconds"] = float(minutes) * 60.0
-                    job = app.submit("patrol", "Rundgang", lambda: ctl.run_patrol(**cfg))
+                    job = app.submit("patrol", "patrol", lambda: ctl.run_patrol(**cfg))
                     self._json(202, job.to_dict())
                 elif path == "/api/stop":
                     ctl.stop_patrol(immediate=bool(body.get("immediate")), wait=False)
@@ -338,11 +338,11 @@ def serve(ctl: PlaceController, host: str = "127.0.0.1", port: int = 8765) -> in
     app = WebApp(ctl)
     server = start_server(app, host, port)
     url = f"http://{host}:{server.server_address[1]}/"
-    print(f"Orte und Rundgang: {url}  (Strg-C beendet)", flush=True)
+    print(f"Places and patrol: {url}  (Ctrl-C ends)", flush=True)
     try:
         app.work_forever()
     except KeyboardInterrupt:
-        print("beendet", flush=True)
+        print("ended", flush=True)
     finally:
         server.shutdown()
         ctl.close()
@@ -351,8 +351,8 @@ def serve(ctl: PlaceController, host: str = "127.0.0.1", port: int = 8765) -> in
 
 # --------------------------------------------------------------------- page
 PAGE = r"""<!doctype html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orte und Rundgang</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Places and patrol</title>
 <style>
 :root{--bg:#f6f5f1;--fg:#1d2321;--mut:#69716d;--line:#d9d6cc;--acc:#2f6f4f;--warn:#a5492a;--card:#fff}
 @media (prefers-color-scheme:dark){:root{--bg:#161a18;--fg:#e8ebe8;--mut:#9aa39e;--line:#2d3431;--acc:#6fbf8f;--warn:#e08a6a;--card:#1e2421}}
@@ -389,40 +389,40 @@ li.pl img{width:96px;border-radius:4px;display:block}li.pl b{display:block}.smal
 #frame{width:100%;border-radius:6px;display:none;margin-top:.5rem}
 .ok{color:var(--acc)}.bad{color:var(--warn)}h2{font-size:1rem;margin:.2rem 0 .5rem}
 </style></head><body>
-<header><h1>Orte und Rundgang</h1><span class="st idle" id="state" role="status" aria-live="polite">…</span></header>
+<header><h1>Places and patrol</h1><span class="st idle" id="state" role="status" aria-live="polite">…</span></header>
 <div id="zoomwarn" class="bad" role="alert" style="display:none;margin:.4rem 1rem;padding:.5rem .7rem;border:1px solid var(--warn);border-radius:6px"></div>
 <main>
 <section>
  <div class="card">
-  <div class="tools"><button class="sq" id="zout" title="Übersicht verkleinern">−</button><button class="sq" id="zin" title="Übersicht vergrößern">+</button>
-   <button id="zfit">Ganze Übersicht</button><span class="small" id="zlabel"></span></div>
-  <div id="ovbox"><div id="wrap"><div id="inner"><img id="ov" src="/api/overview.jpg" alt="Übersicht der Karte"><svg id="svg"></svg></div></div>
-   <div id="mini" title="Hierhin springen"><img id="miniimg" src="/api/overview.jpg" alt=""><div id="minibox"></div></div></div>
-  <p class="hint">Rechteck mit der Maus aufziehen (Seitenverhältnis wie das Kamerabild): die Mitte wird die Blickrichtung, die Größe den Zoom.
-   Danach verschieben (innen ziehen) oder an den Ecken größer und kleiner ziehen. Mausrad oder −/+ vergrößert die Übersicht zum genauen Zeichnen.</p>
+  <div class="tools"><button class="sq" id="zout" title="Zoom the overview out">−</button><button class="sq" id="zin" title="Zoom the overview in">+</button>
+   <button id="zfit">Whole overview</button><span class="small" id="zlabel"></span></div>
+  <div id="ovbox"><div id="wrap"><div id="inner"><img id="ov" src="/api/overview.jpg" alt="Overview of the map"><svg id="svg"></svg></div></div>
+   <div id="mini" title="Jump here"><img id="miniimg" src="/api/overview.jpg" alt=""><div id="minibox"></div></div></div>
+  <p class="hint">Draw a rectangle (it keeps the shape of the camera image): its centre is where the camera will look, its size sets the zoom.
+   Then move it (drag inside) or resize it at the corners. The mouse wheel or −/+ zooms the overview for precise drawing.</p>
   <div id="newform" style="display:none">
-   <div class="row"><label>Name <input class="name" id="nm" placeholder="z. B. Tor"></label><span id="zinfo" class="small"></span></div>
-   <div class="row"><label>alle <input id="iv" value="60" inputmode="decimal"> min</label>
-    <label>Zeitfenster <input id="win" placeholder="07:30-16:00"></label>
-    <label>Verweilen <input id="dw" value="10" inputmode="decimal"> s</label></div>
-   <div class="row"><button class="pri" id="create">Ort anlegen (Kamera fährt hin)</button><button id="cancel">Verwerfen</button></div>
+   <div class="row"><label>Name <input class="name" id="nm" placeholder="e.g. Gate"></label><span id="zinfo" class="small"></span></div>
+   <div class="row"><label>every <input id="iv" value="60" inputmode="decimal"> min</label>
+    <label>Time window <input id="win" placeholder="07:30-16:00"></label>
+    <label>Stay <input id="dw" value="10" inputmode="decimal"> s</label></div>
+   <div class="row"><button class="pri" id="create">Create place (camera drives there)</button><button id="cancel">Discard</button></div>
   </div>
  </div>
  <div class="card" style="margin-top:1rem">
-  <h2>Letzter Besuch</h2><div id="last" class="small">noch keiner</div><img id="frame" alt="Bild des letzten Besuchs">
+  <h2>Last visit</h2><div id="last" class="small">none yet</div><img id="frame" alt="Image of the last visit">
  </div>
 </section>
 <aside>
  <div class="card">
-  <h2>Rundgang</h2>
-  <div class="row"><label>Dauer <input id="pmin" placeholder="unbegrenzt"> min</label></div>
-  <div class="row"><button class="pri" id="pstart">Rundgang starten</button><button id="pstop">Stoppen</button><button class="warn" id="pnow">Sofort anhalten</button></div>
-  <div class="row"><button id="home">Nach Hause</button></div>
-  <p class="hint">„Stoppen“ beendet nach dem laufenden Besuch und fährt heim. „Sofort anhalten“ hält die Kamera gleich an und fährt dann heim.</p>
+  <h2>Patrol</h2>
+  <div class="row"><label>Duration <input id="pmin" placeholder="unlimited"> min</label></div>
+  <div class="row"><button class="pri" id="pstart">Start patrol</button><button id="pstop">Stop</button><button class="warn" id="pnow">Stop now</button></div>
+  <div class="row"><button id="home">Home</button></div>
+  <p class="hint">“Stop” finishes the current visit and then drives home. “Stop now” stops the camera at once and then drives home.</p>
  </div>
  <div class="card" style="margin-top:1rem">
-  <h2>Orte</h2>
-  <div class="row"><input class="name" id="herename" placeholder="Name"><button id="here">Aktuelle Ansicht speichern</button></div>
+  <h2>Places</h2>
+  <div class="row"><input class="name" id="herename" placeholder="Name"><button id="here">Save current view</button></div>
   <ul id="places"></ul>
  </div>
 </aside>
@@ -443,8 +443,8 @@ function setScale(s,cx,cy){const w=$('#wrap');s=Math.max(minScale(),Math.min(max
  const px=(w.scrollLeft+cx-r.left)/view.s,py=(w.scrollTop+cy-r.top)/view.s;  // native point under the anchor
  view.s=s;view.fit=Math.abs(s-fitScale())<1e-3;const img=$('#ov');img.style.width=(natW()*s)+'px';img.style.height=(natH()*s)+'px';
  w.scrollLeft=px*s-(cx-r.left);w.scrollTop=py*s-(cy-r.top);
- $('#zlabel').textContent=view.fit?'ganze Übersicht':`${(s/fitScale()).toFixed(1)}× vergrößert`;render();mini()}
-function fit(){setScale(fitScale());view.fit=true;$('#zlabel').textContent='ganze Übersicht';mini()}
+ $('#zlabel').textContent=view.fit?'whole overview':`${(s/fitScale()).toFixed(1)}× zoomed in`;render();mini()}
+function fit(){setScale(fitScale());view.fit=true;$('#zlabel').textContent='whole overview';mini()}
 function mini(){const m=$('#mini'),w=$('#wrap');if(view.fit||view.s<=fitScale()+1e-3){m.style.display='none';return}
  m.style.display='block';const k=m.clientWidth/(natW()*view.s),b=$('#minibox');
  b.style.left=(w.scrollLeft*k)+'px';b.style.top=(w.scrollTop*k)+'px';b.style.width=(w.clientWidth*k)+'px';b.style.height=(Math.min(w.clientHeight,natH()*view.s)*k)+'px'}
@@ -460,7 +460,7 @@ function render(){if(!OV)return;const s=view.s;let g='';
  if(rect){g+=`<rect id="draw" x="${rect[0]*s}" y="${rect[1]*s}" width="${(rect[2]-rect[0])*s}" height="${(rect[3]-rect[1])*s}"/>`;
   for(const [n,x,y] of [['nw',rect[0],rect[1]],['ne',rect[2],rect[1]],['sw',rect[0],rect[3]],['se',rect[2],rect[3]]])
    g+=`<rect class="handle h-${n}" data-h="${n}" x="${x*s-HANDLE}" y="${y*s-HANDLE}" width="${2*HANDLE}" height="${2*HANDLE}"/>`}
- $('#svg').innerHTML=g;if(rect)$('#zinfo').textContent=`≈ ${zoomFor(rect).toFixed(1)}× Zoom`}
+ $('#svg').innerHTML=g;if(rect)$('#zinfo').textContent=`≈ ${zoomFor(rect).toFixed(1)}× zoom`}
 function hitTest(ev,p){const h=ev.target.dataset&&ev.target.dataset.h;if(h&&rect)return{kind:'resize',corner:h};
  if(rect&&p[0]>=rect[0]&&p[0]<=rect[2]&&p[1]>=rect[1]&&p[1]<=rect[3])return{kind:'move',dx:p[0]-rect[0],dy:p[1]-rect[1]};return{kind:'draw'}}
 function onDown(ev){if(ev.button>0)return;const p=svgPt(ev);op=hitTest(ev,p);op.start=p;op.moved=false;
@@ -478,32 +478,32 @@ function onUp(ev){if(!op)return;const kind=op.kind,moved=op.moved;op=null;
  render()}
 // ---- places list and status
 async function loadPlaces(){PLACES=await api('/api/places');render();
- $('#places').innerHTML=PLACES.map(p=>{const c=p.counts||{};const last=p.last_attempt?new Date(p.last_attempt*1000).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}):'–';
+ $('#places').innerHTML=PLACES.map(p=>{const c=p.counts||{};const last=p.last_attempt?new Date(p.last_attempt*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'–';
   return `<li class="pl"><img src="/api/places/${p.slug}/reference.jpg?${encodeURIComponent(p.created_utc)}" alt=""><div><b>${esc(p.name)}</b>
-  <span class="small">Zoom ${p.zoom_note?p.zoom.toFixed(2):p.zoom.toFixed(1)}× · ${p.interval_s?('alle '+Math.round(p.interval_s/60)+' min'):'nur auf Abruf'}${p.window?(' · '+p.window.join('–')):''} · zuletzt ${last} · Treffer ${c.hits||0}/${c.visits||0}</span>
-  ${p.zoom_blocked?`<div class="small bad">Gesperrt: ${esc(p.zoom_blocked)}</div>`:''}
+  <span class="small">Zoom ${p.zoom_note?p.zoom.toFixed(2):p.zoom.toFixed(1)}× · ${p.interval_s?('every '+Math.round(p.interval_s/60)+' min'):'on demand only'}${p.window?(' · '+p.window.join('–')):''} · last ${last} · hits ${c.hits||0}/${c.visits||0}</span>
+  ${p.zoom_blocked?`<div class="small bad">Blocked: ${esc(p.zoom_blocked)}</div>`:''}
   ${p.zoom_note?`<div class="small bad">${esc(p.zoom_note)}</div>`:''}
-  <div class="row"><button data-go="${p.slug}"${p.zoom_blocked?' data-blocked="1"':''}>Hinfahren</button><button class="warn" data-del="${p.slug}" data-name="${esc(p.name)}">Löschen</button></div></div></li>`}).join('')||'<li class="small">Noch keine Orte.</li>';
+  <div class="row"><button data-go="${p.slug}"${p.zoom_blocked?' data-blocked="1"':''}>Go</button><button class="warn" data-del="${p.slug}" data-name="${esc(p.name)}">Delete</button></div></div></li>`}).join('')||'<li class="small">No places yet.</li>';
  setBusy(busy)}
 function setBusy(b){busy=b;document.querySelectorAll('button[data-go],#create,#here,#pstart,#home').forEach(x=>x.disabled=b||x.dataset.blocked==='1')}
 let lastJob=null;
 async function status(){try{const s=await api('/api/status');const st=s.status||{};const j=s.job;
- let t=s.busy?(j&&j.state==='running'?j.label:(st.state||'beschäftigt')):'bereit';
- if(st.state==='waiting_at_home')t='Rundgang: wartet zu Hause'+(st.next_due_s!=null?` (nächster Ort in ${Math.round(st.next_due_s)} s)`:'');
- if(st.state==='visiting')t='Rundgang: fährt zu '+st.place;if(st.state==='dwelling')t='Rundgang: verweilt bei '+st.place;
- if(!s.busy&&j&&j.state!=='done')t+=` · letzte Aktion: ${j.state}${j.error?(' – '+j.error):''}`;
+ let t=s.busy?(j&&j.state==='running'?j.label:(st.state||'busy')):'ready';
+ if(st.state==='waiting_at_home')t='Patrol: waiting at home'+(st.next_due_s!=null?` (next place in ${Math.round(st.next_due_s)} s)`:'');
+ if(st.state==='visiting')t='Patrol: driving to '+st.place;if(st.state==='dwelling')t='Patrol: at '+st.place;
+ if(!s.busy&&j&&j.state!=='done')t+=` · last action: ${j.state}${j.error?(' – '+j.error):''}`;
  const el=$('#state');el.textContent=t;el.className='st'+(s.busy?'':(j&&j.state==='failed'?' err':' idle'));setBusy(s.busy);
  const zt=s.zoom_table||{},zw=$('#zoomwarn');if(zw){if(zt.complete===false){zw.style.display='block';
-  zw.textContent='Zoomtabelle unvollständig'+(zt.valid_up_to>1.05?` (gemessen bis ${zt.valid_up_to.toFixed(1).replace('.',',')}×)`:' (keine Zoomstufe gemessen)')
-   +(zt.missing&&zt.missing.length?`, es fehlen ${zt.missing.map(z=>z.toFixed(1).replace('.',',')+'×').join(', ')}`:'')
-   +(zt.reason?`. Grund: ${zt.reason}`:'')+'. Orte mit stärkerem Zoom sind gesperrt; Weitwinkel-Orte funktionieren normal. Nachholen: image-guided-ptz setup --data-dir … --redo-zoom'}
+  zw.textContent='Zoom table incomplete'+(zt.valid_up_to>1.05?` (measured up to ${zt.valid_up_to.toFixed(1)}×)`:' (no zoom level measured)')
+   +(zt.missing&&zt.missing.length?`, missing ${zt.missing.map(z=>z.toFixed(1)+'×').join(', ')}`:'')
+   +(zt.reason?`. Reason: ${zt.reason}`:'')+'. Places with more zoom are blocked; wide places work normally. To repeat it: image-guided-ptz setup --data-dir … --redo-zoom'}
   else zw.style.display='none'}
- const v=s.last_visit;if(v){const ok=v.hit?'<span class="ok">getroffen</span>':'<span class="bad">nicht getroffen</span>';const f=v.final||{};
-  $('#last').innerHTML=`${esc(v.place)} · ${ok} · Restfehler ${f.residual_fov!=null?(100*f.residual_fov).toFixed(1)+' % Bildbreite':'–'} · ${v.seconds!=null?v.seconds.toFixed(0)+' s':''}${v.error?(' · '+esc(v.error)):''}`;
+ const v=s.last_visit;if(v){const ok=v.hit?'<span class="ok">hit</span>':'<span class="bad">missed</span>';const f=v.final||{};
+  $('#last').innerHTML=`${esc(v.place)} · ${ok} · remaining error ${f.residual_fov!=null?(100*f.residual_fov).toFixed(1)+' % of the image width':'–'} · ${v.seconds!=null?v.seconds.toFixed(0)+' s':''}${v.error?(' · '+esc(v.error)):''}`;
   if(v.frame){const fr=$('#frame');const src='/api/visits/latest.jpg?'+encodeURIComponent(v.frame);if(fr.dataset.src!==src){fr.src=src;fr.dataset.src=src;fr.style.display='block'}}}
  const key=j?`${j.id}:${j.state}`:null;if(key!==lastJob){lastJob=key;if(j&&j.state!=='running')loadPlaces()}
- }catch(e){const el=$('#state');el.textContent='keine Verbindung';el.className='st err'}}
-async function act(fn){try{await fn()}catch(e){const el=$('#state');el.textContent='Fehler: '+e.message;el.className='st err';return}status()}
+ }catch(e){const el=$('#state');el.textContent='no connection';el.className='st err'}}
+async function act(fn){try{await fn()}catch(e){const el=$('#state');el.textContent='Error: '+e.message;el.className='st err';return}status()}
 function sched(){return{interval_min:$('#iv').value,window:$('#win').value,dwell_s:$('#dw').value}}
 window.addEventListener('load',async()=>{OV=await api('/api/overview');fit();loadPlaces();status();setInterval(status,2000);
  const sv=$('#svg');sv.addEventListener('pointerdown',onDown);sv.addEventListener('pointermove',onMove);sv.addEventListener('pointerup',onUp);sv.addEventListener('pointercancel',onUp);
@@ -520,7 +520,7 @@ window.addEventListener('load',async()=>{OV=await api('/api/overview');fit();loa
  $('#pstop').onclick=()=>act(()=>api('/api/stop',{immediate:false}));$('#pnow').onclick=()=>act(()=>api('/api/stop',{immediate:true}));
  $('#home').onclick=()=>act(()=>api('/api/home',{}));
  $('#places').addEventListener('click',ev=>{const b=ev.target;if(b.dataset.go)act(()=>api(`/api/places/${b.dataset.go}/goto`,{}));
-  if(b.dataset.del&&confirm(`Ort „${b.dataset.name}“ löschen?`))act(async()=>{await api(`/api/places/${b.dataset.del}/delete`,{});loadPlaces()})});
+  if(b.dataset.del&&confirm(`Delete place “${b.dataset.name}”?`))act(async()=>{await api(`/api/places/${b.dataset.del}/delete`,{});loadPlaces()})});
 });
 </script></body></html>
 """

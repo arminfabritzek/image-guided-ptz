@@ -1,13 +1,15 @@
 name: tests-macos
 
-# The required simulator suites, on the platform they are verified on (macOS arm64).
-# The Linux runs are in ci.yml, for information only. See docs/decisions.md.
+# The simulator suites on macOS arm64. The Linux runs are in ci.yml.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   tests:
@@ -21,8 +23,10 @@ jobs:
       matrix:
         end_stop: [camera, motor]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
       - run: pip install -e '.[dev]' 'opencv-python-headless==5.1.0.95'  # the tested version (docs/decisions.md)

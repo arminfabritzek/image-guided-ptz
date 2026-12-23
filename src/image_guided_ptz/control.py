@@ -58,6 +58,8 @@ class AlignConfig:
     home_tolerance_px: float = 8.0  # floor of the return_home "ok" threshold (1 % of an 800 px frame)
     home_tolerance_max_px: float = 25.0  # cap of that threshold: a coarse camera must not accept a wrong view
     max_backoffs: int = 2  # per axis; then the residual is accepted (a target just beyond an end stop)
+    # after this many corrections an error within the return tolerance is good enough; None: never
+    accept_return_after: int | None = None
     stall_fraction: float = 0.25  # a same-direction pulse moving less than this of its prediction: end stop
 
 
@@ -228,6 +230,11 @@ def visual_align(
             entry["zoom_accepted_ln"] = ln_s
         if abs(r.pixel_dx) <= cfg.deadband_px and abs(r.pixel_dy) <= cfg.deadband_px and zoom_ok:
             status = "aligned"
+            break
+        if (cfg.accept_return_after is not None and iteration >= cfg.accept_return_after and zoom_ok
+                and within_return_tolerance({"success": True, "dx": r.pixel_dx, "dy": r.pixel_dy},
+                                            return_tolerance_px(quantum, cfg))):
+            status = "quantized"
             break
         if iteration == cfg.max_iterations:
             break

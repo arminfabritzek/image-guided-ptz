@@ -306,7 +306,7 @@ def test_leftover_slack_after_the_stop_is_taken_up_before_measuring(tmp_path, sl
         assert 1.8 not in res["done"] and not res["ok"], res["done"]
         warn = zoom_incomplete_warning({"complete": False, "levels_missing": [z for z in (1.8,) if z not in res["done"]],
                                         "valid_up_to": 1.0, "reason": lv["error"]})
-        assert warn.startswith("Zoomtabelle unvollständig: es fehlen die Stufen 1,8×") and "tilt: end stop" in warn, warn
+        assert warn.startswith("Zoom table incomplete: missing levels 1.8×") and "tilt: end stop" in warn, warn
     else:
         _assert_tilt_rows_at_every_level(res, levels=(1.8,))
     shorts = [r["deg"] for r in pulses if r.get("kind") == "clean" and r.get("deg") is not None

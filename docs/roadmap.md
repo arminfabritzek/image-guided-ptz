@@ -1,52 +1,28 @@
 # Roadmap
 
-v0.1 was a migration: the code moved out of a private test bench into this
-package with its behaviour unchanged. v0.2 adds target following, safer motion (no
-move on a single localization, long moves in parts, a bounded tilt-up search on the
-way home) and OpenCV 5.1. Sections marked "Built" describe what v0.2 contains;
-everything else below is planned, **not built**.
+What is planned, and what earlier plans led to. Sections marked "Built" are in the package; everything
+else is **not built**. What changed in each version is in the changelog.
 
-## First: same results on Linux
+## Same results on Linux (done in 0.3.0)
 
-**Required before integrating the package into any application that runs on
-Linux, WatchMyBirds included.**
-
-The simulator suites pass on macOS arm64 only. On Linux, rounding differences in
-the math libraries lead to slightly different maps (one keyframe more or less)
-and a few setup and zoom tests fail. Find where the pipeline turns such small
-differences into different decisions and make those decisions robust.
-
-Done when: all simulator suites, under both end-stop models, are green on
-Linux arm64 (e.g. a Raspberry Pi) and on Linux x86_64, and the Linux CI jobs
-run on every push again and stop being information-only.
-
-Measured with OpenCV 5.1.0 (Python 3.12, numpy 2.5.5, opencv-python-headless
-5.1.0.95 everywhere; failed tests, end-stop model camera / motor; the two tests marked
-as known failures in docs/decisions.md, "OpenCV 5", fail as expected everywhere and
-are not counted):
+Measured for 0.3.0 with OpenCV 5.1.0 (Python 3.12, numpy 2.5.5, opencv-python-headless 5.1.0.95
+everywhere; failed tests, end-stop model camera / motor; tests marked as known failures in
+docs/decisions.md, "OpenCV 5", fail as expected and are not counted):
 
 | Platform | camera | motor |
 |---|---|---|
 | macOS arm64 | 0 | 0 |
-| Linux arm64 (container) | 0 | 1 |
-| Linux x86_64 (Ryzen desktop) | 3 | 7 |
+| Linux arm64 (container) | 0 | 0 |
+| Linux x86_64 (Ryzen desktop) | 0 | 0 |
 
-Order:
+Until 0.2.1 one setup test failed on x86_64 with an empty zoom table. The cause was not the platform:
+the tele stop was recognised only by luck (docs/decisions.md, "0.3.0: the tele stop"). The Linux jobs
+now run on every push to the public repository.
 
-1. ARM Linux green: one setup (motor model) ends with an incomplete zoom table
-   (levels from 1.8x missing). Then turn the ARM jobs back on per push.
-2. x86 Linux green, together with the 2x zoom step, which needs the real camera:
-   - Creating a place at the map edge with 3x (two tests, both models): the first
-     zoom step (about 2.5x) matches nothing, 0.92 (ln) of the zoom stays unmeasured,
-     so the place is refused instead of saved at a wrong zoom.
-   - Incomplete zoom tables (levels from 1.8x missing): camera one setup test, motor
-     four setup tests (one of them in `test_setup_zoom_spots`).
-   - Motor: the tilt speed at 3x measures 0.22 where the test expects 0.15 +- 35 %.
-
-Cause, as far as measured: the simulator renders with float32 trigonometry and OpenCV
-is not bit-exact across platforms, so the features differ slightly; that tips decisions
-that sit close to a limit. None of these is a crash. The suites print pass/fail only,
-no further numbers.
+Still open: rounding differs between processors and even with the number of threads, so a green run
+covers one course of events. With 32 different image noises per version, 2 simulated setups on x86_64
+ended with an incomplete zoom table before the fix and 1 after it. That one lacked only the row at
+3.8x: no short pulse could be matched there and the small scene had no further measuring spot.
 
 ## Target following: next steps
 
@@ -55,9 +31,11 @@ A first version is built (docs/decisions.md, "Target following in the package"):
 (after the timeout the camera goes home) and "follow ended", `hold_visit()` /
 `release_visit()`, and the priority rule (following takes the patrol over at once,
 also on the way to a place; the patrol goes on afterwards; one job owns the camera).
-Tested on the simulator only. Open:
+It ran on the real camera in the first daylight test, which led to the safer way home
+(docs/decisions.md, "going home: two frames must agree, then tilt up"). Open:
 
-- A real-camera test (box from a real detector, frame latency, coast).
+- Numbers from the real camera: how well it keeps the target centred with a real detector,
+  with frame latency and coast.
 - Search after a loss: a few short pulses along the last target motion and one
   zoom-out before the timeout, or hold still as now.
 - Going home after a loss uses the map-based return, which takes longer than a camera
@@ -79,7 +57,7 @@ table does not interpolate across a step.
 Store a focus value per place and set it on arrival, for cameras where the
 autofocus hunts at a zoomed place.
 
-## Map and references that grow with the seasons (v0.3)
+## Map and references that improve by themselves (0.4.0)
 
 Keyframe map and place reference images that are refreshed or extended over
 time (light, leaves, snow), so relocalization keeps working across seasons.
@@ -187,11 +165,3 @@ stays at 15").
   after a direction reversal (gear take-up) and at plain views it can report a false
   end stop. It stops safely, but a second check before calling it an end stop would
   avoid aborts.
-
-## Smaller open points from the migration
-
-- Default data location: without `IMAGE_GUIDED_PTZ_HOME`, `data/`, `reports/`
-  and `.env` are resolved relative to the source tree (as in the test bench).
-  An installed (non-editable) package should get a better default.
-- The web page and some messages are in German. An English page (or a
-  language switch) is open.

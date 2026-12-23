@@ -88,7 +88,7 @@ def run_places(args: argparse.Namespace) -> int:
     from image_guided_ptz.places import PlaceStore, load_or_render_overview
     from image_guided_ptz.stages.places import summarize_visits
 
-    data = Path(args.data_dir)
+    data = Path(args.data_dir).expanduser()
     cmd = args.places_cmd
     if cmd == "summary":
         res = summarize_visits(data, since_utc=args.since, run_ids=args.runs.split(",") if args.runs else None)
@@ -152,7 +152,7 @@ def run_places(args: argparse.Namespace) -> int:
             _print({"place": rep.get("place"), "warnings": rep.get("warnings"), "seconds": rep.get("seconds"),
                     "zoom": zoom})
             for w in rep.get("warnings") or []:
-                print(f"WARNUNG: {w}", file=sys.stderr)
+                print(f"warning: {w}", file=sys.stderr)
             return 0
         if cmd == "visit":
             try:

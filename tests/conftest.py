@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+import os
+import tempfile
+
+# before the package is imported: fixtures that outlive one test cannot use the
+# per-test folders below and would write sessions into the checkout's data/ folder
+_HOME = tempfile.TemporaryDirectory(prefix="igp-tests-")
+os.environ["IMAGE_GUIDED_PTZ_HOME"] = _HOME.name
+
 import numpy as np
 import pytest
 

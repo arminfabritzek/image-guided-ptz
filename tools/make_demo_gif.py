@@ -11,7 +11,6 @@ image below. Needs Pillow (``pip install pillow``), which is not a dependency.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import math
 import tempfile
 from pathlib import Path
@@ -19,20 +18,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
 CAPTIONS = (  # (substring of the pulse note, caption)
     ("zoom", "zoom in, measured in the image"),
     ("align", "fine alignment on the reference image"),
     ("goto", "coarse move on the keyframe map"),
 )
-
-
-def _demo_module():
-    spec = importlib.util.spec_from_file_location("sim_places_demo", ROOT / "examples" / "sim_places_demo.py")
-    mod = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(mod)
-    return mod
 
 
 class Recorder:
@@ -104,7 +94,8 @@ def main() -> int:
     from image_guided_ptz.api import PlaceController
     from image_guided_ptz.session import Session
 
-    demo = _demo_module()
+    from image_guided_ptz import demo
+
     with tempfile.TemporaryDirectory() as tmp:
         data = Path(tmp) / "sim_setup"
         session_mod.SESSIONS_DIR = Path(tmp) / "sessions"

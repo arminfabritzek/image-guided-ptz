@@ -137,7 +137,7 @@ class MotionModel:
                 "missing": list(zt.get("missing") or []), "reason": zt.get("reason")}
 
     def zoom_blocked_reason(self, zoom: float) -> str | None:
-        """None if pan/tilt at ``zoom`` are covered by measured zoom tables; else a German
+        """None if pan/tilt at ``zoom`` are covered by measured zoom tables; else the
         reason why a place at that zoom must not be driven (the incomplete table is never
         used beyond what was measured). Wide views (<= 1.05x) are always covered."""
         if zoom <= 1.05:
@@ -148,12 +148,12 @@ class MotionModel:
         top = float(st["valid_up_to"] or 1.0)
         if top > 1.05 and math.log(zoom / top) <= self.ZOOM_COVER_TOL_LN:
             return None
-        missing = ", ".join(f"{z:.1f}×".replace(".", ",") for z in st["missing"]) or "–"
-        measured = f"gemessen nur bis {top:.1f}×".replace(".", ",") if top > 1.05 else "keine Zoomstufe gemessen"
-        return (f"Zoomtabelle unvollständig ({measured}; es fehlen {missing}"
-                + (f"; Grund: {st['reason']}" if st["reason"] else "")
-                + f"). Orte mit {zoom:.1f}× Zoom sind gesperrt, bis die Zoommessung nachgeholt ist "
-                "(image-guided-ptz setup --data-dir … --redo-zoom).").replace(f"{zoom:.1f}×", f"{zoom:.1f}×".replace(".", ","))
+        missing = ", ".join(f"{z:.1f}×" for z in st["missing"]) or "–"
+        measured = f"measured only up to {top:.1f}×" if top > 1.05 else "no zoom level measured"
+        return (f"Zoom table incomplete ({measured}; missing {missing}"
+                + (f"; reason: {st['reason']}" if st["reason"] else "")
+                + f"). Places at {zoom:.1f}× are blocked until the zoom measurement is repeated "
+                "(image-guided-ptz setup --data-dir … --redo-zoom).")
 
     @classmethod
     def prior(cls, width: int = 800, height: int = 448, *, px_per_s: float = 80.0, hfov_deg: float = 58.0) -> MotionModel:

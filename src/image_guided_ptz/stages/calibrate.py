@@ -142,8 +142,13 @@ class Calibrator:
         """Zoom until the scale stops changing; returns the chain of scales. Pulses are
         sized like ``control.zoom_to_stop`` (about 1.4x per step, ``chunk_ms`` at most):
         a 1.5 s step is ~2x, and the next 2x pair at the tele end can fail to match, which
-        ends the measured zoom range early (simulator: 2.33x instead of over 3x)."""
-        chain = []
+        ends the measured zoom range early (simulator: 2.33x instead of over 3x).
+
+        Zoomed in, the scale between two frames of the *same* view scatters by 1-4 %
+        (few, coarse features), so 0.4 % alone may never be reached at the tele stop: the
+        loop then ran through all its pulses. There a step also counts as stalled when it
+        moved less than ``TELE_STALL_SHARE`` of what the steps before predict for its pulse."""
+        chain: list[dict[str, Any]] = []
         stalled = 0
         pulse_ms = min(chunk_ms, ZOOM_FIRST_PULSE_MS)
         for _ in range(max_pulses):
@@ -162,7 +167,8 @@ class Calibrator:
                           "quality": r.quality, "pulse_ms": pulse_ms,
                           **({"implausible_scale": implausible} if implausible else {})})
             pulse_ms = _next_zoom_pulse_ms(scale, rec.effective_window_s or pulse_ms / 1000.0, chunk_ms, pulse_ms)
-            if scale is not None and abs(math.log(scale)) < 0.004:
+            if scale is not None and abs(math.log(scale)) < (_tele_stall_ln(chain) if direction > 0 else ZOOM_STALL_LN):
+                chain[-1]["stalled"] = True
                 stalled += 1
                 if stalled >= 2:
                     break
@@ -376,10 +382,31 @@ def fit_model(measurements: list[PulseMeasurement], focal: float, tilt0: float, 
     return model, details
 
 
+# a zoom step below this |ln scale| did not move
+ZOOM_STALL_LN = 0.004
+# at the tele stop: also below this share of the movement expected from the rate of the
+# steps before. Scatter at the stop in the simulator: up to 5 % of a 1.5 s pulse; the
+# slowest real step still moving towards the stop (SV3C) made 13 %
+TELE_STALL_SHARE = 0.1
+TELE_STALL_MAX_LN = 0.08  # never more than this, should a wrong match fake a high rate
+
+
+def _tele_stall_ln(chain: list[dict[str, Any]]) -> float:
+    """|ln scale| below which the last step of a zoom-in chain counts as stalled."""
+    rates = [math.log(c["scale"]) / c["window_s"] for c in chain[:-1]
+             if c.get("scale") and not c.get("stalled") and c["window_s"] > 0]
+    if not rates:
+        return ZOOM_STALL_LN
+    expected = float(np.median(rates)) * chain[-1]["window_s"]
+    return min(TELE_STALL_MAX_LN, max(ZOOM_STALL_LN, TELE_STALL_SHARE * expected))
+
+
 def fit_zoom(chain_in: list[dict[str, Any]], chain_out: list[dict[str, Any]], overhead: float) -> tuple[ZoomFit, dict[str, Any]]:
     def rate(chain: list[dict[str, Any]], sign: int) -> tuple[float, float, list[list[float]]]:
         pts = [(c["window_s"], sign * math.log(c["scale"])) for c in chain if c.get("scale")]
-        moving = [p for p in pts if p[1] > 0.01]
+        # steps at the stop only show matching scatter, no zoom speed
+        moving = [(c["window_s"], sign * math.log(c["scale"])) for c in chain if c.get("scale") and not c.get("stalled")]
+        moving = [p for p in moving if p[1] > 0.01]
         if len(moving) < 2:
             return math.log(10) / 5, 0.0, []
         # all pulses have the same duration: rate = mean(ln change / window), dead time unresolved

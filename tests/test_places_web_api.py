@@ -48,7 +48,7 @@ def test_web_page_create_goto_patrol_stop(sim_map, tmp_path, monkeypatch):  # no
     base = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         code, page = _req(base, "/")
-        assert code == 200 and b"Orte und Rundgang" in page
+        assert code == 200 and b"Places and patrol" in page
         for el in (b'id="zfit"', b'id="zin"', b'id="zout"', b'id="mini"', b"position:sticky"):
             assert el in page, el  # fit/zoom controls, mini map, sticky status line
         code, ov = _req(base, "/api/overview")
@@ -118,12 +118,12 @@ def test_web_page_create_goto_patrol_stop(sim_map, tmp_path, monkeypatch):  # no
         assert b'id="zoomwarn"' in _req(base, "/")[1]
         assert _req(base, "/api/status")[1]["zoom_table"]["complete"] is True
         ctl.runner.model.notes["zoom_table"] = {"complete": False, "valid_up_to": 1.0, "missing": [1.8, 3.8],
-                                                "reason": "alle 3 angefahrenen Messpunkte hatten eine unruhige Bildmitte"}
+                                                "reason": "all 3 measuring spots visited had an unsteady image centre"}
         st = _req(base, "/api/status")[1]
         assert st["zoom_table"] == {"complete": False, "valid_up_to": 1.0, "missing": [1.8, 3.8],
-                                    "reason": "alle 3 angefahrenen Messpunkte hatten eine unruhige Bildmitte"}
+                                    "reason": "all 3 measuring spots visited had an unsteady image centre"}
         blocked = _req(base, "/api/places")[1][0]["zoom_blocked"]
-        assert blocked and "keine Zoomstufe gemessen" in blocked and "--redo-zoom" in blocked, blocked
+        assert blocked and "no zoom level measured" in blocked and "--redo-zoom" in blocked, blocked
         pose = ctl.rig.sim_camera.true_pose()
         assert _req(base, "/api/places/tor/goto", {})[0] == 202
         app.run_job(app.jobs.get_nowait())

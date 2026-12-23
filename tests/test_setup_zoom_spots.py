@@ -5,7 +5,7 @@ centre was not steady (phase correlation 0.43, 0.30 px between still frames; ste
 spots 0.94-0.99 and <= 0.06 px). At 3.8x four take-up pulses did not match, the level
 had no pan row, and the setup stored the rest as its table. Now the probe rejects such
 a spot and a level that fails at one spot is measured at the next. Without every level
-the setup keeps map and home but ends "ZOOM_INCOMPLETE" with a German warning; the
+the setup keeps map and home but ends "ZOOM_INCOMPLETE" with a warning; the
 table holds only the gap-free measured part, zoomed places beyond it are blocked, and
 ``--redo-zoom`` runs the zoom stage alone later.
 
@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import math
 import shutil
+from dataclasses import replace
 
 import pytest
 import yaml
@@ -30,9 +31,11 @@ from image_guided_ptz.stages.zoomcheck import ZOOM_SPEED_LEVELS
 
 from test_mapping import _sim_rig
 
-# wider pan than test_setup's world (+-80): this map gives three zoom spots (two near the
-# horizon, 137 deg apart), so there is somewhere to move on to
-SIM = dict(seed=3, start_zoom=1.0, tilt_limits=(-45.0, 0.0), pan_limits=(-150.0, 150.0), start_tilt=0.0)
+# wider pan than test_setup's world (+-80): room for zoom spots far apart. How many a world
+# gives (1 to 4) depends on the map, and that on the platform's last digits; the tests that
+# move on to the next spot need two, so the first world with two is taken
+SIM = dict(start_zoom=1.0, tilt_limits=(-45.0, 0.0), pan_limits=(-150.0, 150.0), start_tilt=0.0)
+SEEDS = (3, 1, 4, 5)
 
 
 def _cfg(root, **kw):
@@ -41,26 +44,30 @@ def _cfg(root, **kw):
 
 @pytest.fixture(scope="module")
 def to_home(tmp_path_factory):
-    base = tmp_path_factory.mktemp("zoom_spots")
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(st, "STAGES", st.STAGES[:st.STAGES.index("home") + 1])
-        run_setup(_sim_rig(**SIM), _cfg(base))
-    state = json.loads((base / "data" / "setup_state.json").read_text())
-    assert state["stages"]["home"]["status"] == "done", state["stages"]
-    m = KeyframeMap.load(base / "data" / "map")
-    bounds = state["stages"]["map"].get("bounds") or {}
-    home = tuple(state["stages"]["home"]["summary"]["home_pose"])
-    spots = st.zoom_spots(m, home_pose=home, pan_limits=None if bounds.get("pan_endless") else tuple(bounds.get("pan") or ()) or None)
-    top = st.tilt_top(m, bounds, home)
-    poses = [st.zoom_measure_pose(sp, top) for sp in spots]
-    return base, spots, poses
+    counts = {}
+    for seed in SEEDS:
+        base = tmp_path_factory.mktemp(f"zoom_spots_{seed}")
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(st, "STAGES", st.STAGES[:st.STAGES.index("home") + 1])
+            run_setup(_sim_rig(**SIM, seed=seed), _cfg(base))
+        state = json.loads((base / "data" / "setup_state.json").read_text())
+        assert state["stages"]["home"]["status"] == "done", state["stages"]
+        m = KeyframeMap.load(base / "data" / "map")
+        bounds = state["stages"]["map"].get("bounds") or {}
+        home = tuple(state["stages"]["home"]["summary"]["home_pose"])
+        spots = st.zoom_spots(m, home_pose=home, pan_limits=None if bounds.get("pan_endless") else tuple(bounds.get("pan") or ()) or None)
+        counts[seed] = len(spots)
+        if len(spots) >= 2:
+            top = st.tilt_top(m, bounds, home)
+            return base, spots, [st.zoom_measure_pose(sp, top) for sp in spots], seed
+    pytest.fail(f"no simulated world with two zoom spots: {counts}")
 
 
 def _zoom_only(to_home, tmp_path, monkeypatch, runs=1, cfg=None, **sim):
-    base, _, _ = to_home
+    base, _, _, seed = to_home
     shutil.copytree(base / "data", tmp_path / "data")
     monkeypatch.setattr(st, "STAGES", st.STAGES[:st.STAGES.index("zoom") + 1])
-    rig = _sim_rig(**SIM, **sim)
+    rig = _sim_rig(**SIM, seed=seed, **sim)
     results = []
     for _ in range(runs):
         results.append(run_setup(rig, _cfg(tmp_path, **(cfg or {}))))
@@ -79,7 +86,7 @@ def _levels_by_spot(zoom):
 
 
 def test_an_unsteady_spot_is_not_measured(to_home, tmp_path, monkeypatch):
-    _, spots, poses = to_home
+    _, spots, poses, _ = to_home
     first = spots[0]
     pan, tilt = poses[0]
     # leaves shimmering at the rule's first spot. At this textured spot it shows as shift:
@@ -97,11 +104,11 @@ def test_an_unsteady_spot_is_not_measured(to_home, tmp_path, monkeypatch):
             assert t["probe"]["ok"] and t["probe"]["min_response"] >= st.ZOOM_PROBE_MIN_RESPONSE, t
     assert all(lv.get("spot") != first["id"] for lv in state["stages"]["zoom"]["progress"]["levels"])
     md = (tmp_path / "rep" / "setup_report.md").read_text()
-    assert f"Verworfen: Keyframe {first['id']}: Bildmitte nicht ruhig" in md
+    assert f"Rejected: keyframe {first['id']}: image centre not steady" in md
 
 
 def test_a_level_that_fails_at_a_spot_is_measured_at_the_next(to_home, tmp_path, monkeypatch):
-    _, spots, poses = to_home
+    _, spots, poses, _ = to_home
     first = spots[0]
     pan, tilt = poses[0]
     # at the first spot the image cannot be matched from 3x on (stand-in for the real unsteady keyframe at 3.8x)
@@ -122,7 +129,7 @@ def test_a_level_that_fails_at_a_spot_is_measured_at_the_next(to_home, tmp_path,
         zs = [z for z, _ in cal["speed_scale_axis"][axis]]
         assert max(zs) > 3.0, (axis, zs)
     md = (tmp_path / "rep" / "setup_report.md").read_text()
-    assert f"Keyframe {first['id']}: Zoomstufe 3.8× scheiterte" in md and "von dort gelten" in md
+    assert f"Keyframe {first['id']}: zoom level 3.8× failed" in md and "from there count" in md
 
 
 def test_without_every_level_the_setup_says_zoom_incomplete_and_redo_completes_it(to_home, tmp_path, monkeypatch):
@@ -134,10 +141,10 @@ def test_without_every_level_the_setup_says_zoom_incomplete_and_redo_completes_i
     assert summ["complete"] is False and summ["levels_missing"] == [3.8], summ
     failed = [t for t in zoom["spots"] if t.get("status") == "level_failed"]
     assert 1 <= len(failed) <= st.ZOOM_SPOT_TRIES, zoom["spots"]
-    assert "scheiterte die Stufe 3,8×" in summ["reason"], summ["reason"]
+    assert "the zoom level 3.8× failed" in summ["reason"], summ["reason"]
     v = results[-1]["verdict"]
     assert v["result"] == "ZOOM_INCOMPLETE" and not v["reasons"], v
-    assert "Zoomtabelle unvollständig: es fehlen die Stufen 3,8×" in v["warnings"][0], v
+    assert "Zoom table incomplete: missing levels 3.8×" in v["warnings"][0], v
     assert "--redo-zoom" in v["warnings"][0]
     # the table holds only what was measured, without a gap, and says so
     cal = yaml.safe_load((tmp_path / "data" / "calibration.yaml").read_text())
@@ -146,10 +153,10 @@ def test_without_every_level_the_setup_says_zoom_incomplete_and_redo_completes_i
     for axis in ("pan", "tilt"):
         assert max(z for z, _ in cal["speed_scale_axis"][axis]) <= zt["valid_up_to"] + 1e-9
     md = (tmp_path / "rep" / "setup_report.md").read_text()
-    assert "**Ergebnis: ZOOM_INCOMPLETE**" in md and "> **Warnung:** Zoomtabelle unvollständig" in md
+    assert "**Result: ZOOM_INCOMPLETE**" in md and "> **Warning:** Zoom table incomplete" in md
 
     # later, on a calm day: only the zoom stage again; the levels done stay, 3.8x is added
-    rig = _sim_rig(**SIM)
+    rig = _sim_rig(**SIM, seed=to_home[3])
     res = run_setup(rig, _cfg(tmp_path, redo_zoom=True))
     state = json.loads((tmp_path / "data" / "setup_state.json").read_text())
     zs = state["stages"]["zoom"]
@@ -164,13 +171,27 @@ def test_without_every_level_the_setup_says_zoom_incomplete_and_redo_completes_i
 
 
 def test_all_spots_unsteady_gives_a_wind_warning_and_no_zoom_table(to_home, tmp_path, monkeypatch):
-    # leaves moving everywhere (a windy day)
-    results, state, zoom, _ = _zoom_only(to_home, tmp_path, monkeypatch, shimmer_region=(0.0, -20.0, 180.0, 50.0))
+    # leaves moving everywhere (a windy day), strong enough for richly textured spots too: at 50
+    # grey levels one still correlated 0.88 (the real unsteady spot: 0.43). Only while the probe
+    # looks: this strong it would also keep the camera from finding the spots
+    probe = st.centre_probe
+
+    def windy(s, *a, **kw):
+        world = s.driver.camera.world
+        calm = world.params
+        world.params = replace(calm, shimmer_region=(0.0, -20.0, 180.0, 90.0))
+        try:
+            return probe(s, *a, **kw)
+        finally:
+            world.params = calm
+
+    monkeypatch.setattr(st, "centre_probe", windy)
+    results, state, zoom, _ = _zoom_only(to_home, tmp_path, monkeypatch)
     summ = state["stages"]["zoom"]["summary"]
     assert state["stages"]["zoom"]["status"] == "done"
     assert summ["complete"] is False and summ["levels_missing"] == list(ZOOM_SPEED_LEVELS), summ
     assert all(t["status"] == "unsteady" for t in zoom["spots"]), zoom["spots"]
-    assert "unruhige Bildmitte" in summ["reason"] and "Wind" in summ["reason"], summ["reason"]
+    assert "unsteady image centre" in summ["reason"] and "wind" in summ["reason"], summ["reason"]
     assert results[-1]["verdict"]["result"] == "ZOOM_INCOMPLETE"
     cal = yaml.safe_load((tmp_path / "data" / "calibration.yaml").read_text())
     assert not cal.get("speed_scale_axis") and cal["notes"]["zoom_table"]["valid_up_to"] == 1.0

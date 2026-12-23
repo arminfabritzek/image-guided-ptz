@@ -48,7 +48,7 @@ def test_a_start_away_from_home_stops_before_any_pulse(tmp_path):
     res = run_setup(rig, SetupConfig(data_dir=tmp_path / "data", report_dir=tmp_path / "rep", sim=True,
                                      home_reference=home))
     assert res["status"] == "not_at_home", res
-    assert res["message"] == HOME_GUARD_MESSAGE and "Nach Hause" in res["message"]
+    assert res["message"] == HOME_GUARD_MESSAGE and "home view" in res["message"]
     assert not sent  # not a single pulse
     state = json.loads((tmp_path / "data" / "setup_state.json").read_text())
     inv = state["invocations"][-1]

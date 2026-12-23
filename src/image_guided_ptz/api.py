@@ -57,6 +57,7 @@ from image_guided_ptz.places import (
     rect_on_overview,
     target_from_pose,
 )
+from image_guided_ptz.stages.fast import FastConfig
 from image_guided_ptz.stages.places import (
     PATROL_TAKEOVER_MIN_BOXES,
     Patrol,
@@ -87,7 +88,7 @@ def _schedule(interval_min: float | None = 60.0, window: str | list[str] | None 
 class PlaceController:
     def __init__(self, data_dir: str | Path, *, sim: bool = False, rig: Any = None, source: str = "snapshot",
                  follow_config: FollowConfig | None = None) -> None:
-        self.data_dir = Path(data_dir)
+        self.data_dir = Path(data_dir).expanduser()
         if not (self.data_dir / "map" / "map.json").exists():
             raise FileNotFoundError(f"{self.data_dir} holds no setup map (run image-guided-ptz setup first)")
         self.runner = PlaceRunner(self.data_dir)
@@ -258,12 +259,15 @@ class PlaceController:
         return self.store.remove(self.store.get(name).slug).to_dict()
 
     # --------------------------------------------------------------- camera
-    def go_to(self, name: str) -> dict[str, Any]:
+    def go_to(self, name: str, *, start: tuple[float, float] | None = None) -> dict[str, Any]:
         """Visit a place now (blocking). Returns the visit result with ``frame_image``.
         A target from :meth:`follow` (seen in two frames) takes the visit over at the next
         pulse: the visit ends without a result (``preempted``, no "visit" event, as in a
         patrol), following runs to its end and the camera goes home; the result then
-        holds ``follow`` (how following ended, with ``home``)."""
+        holds ``follow`` (how following ended, with ``home``).
+
+        ``start``: where the still camera looks now, at the widest zoom, if known. A place
+        at the widest zoom is then visited with the fast drive (``fast`` in the result)."""
         place = self.store.get(name)
         what = f"visiting {place.slug}"
         follow = _PatrolFollow(self)
@@ -271,7 +275,8 @@ class PlaceController:
             self._visit_takeover = True
             try:
                 res = self.runner.visit(self.rig, place, cancel_event=self._cancel,
-                                        preempt=lambda: follow.wanted(min_boxes=PATROL_TAKEOVER_MIN_BOXES))
+                                        preempt=lambda: follow.wanted(min_boxes=PATROL_TAKEOVER_MIN_BOXES),
+                                        start=start)
             finally:
                 self._visit_takeover = False
             if res.get("preempted"):
@@ -285,16 +290,63 @@ class PlaceController:
         self._emit(ev)
         return ev
 
-    def go_home(self) -> dict[str, Any]:
-        with self._exclusive("going home"):
-            return self.runner.go_home(self.rig, cancel_event=self._cancel)
+    def go_to_pose(self, pan: float, tilt: float, *, start: tuple[float, float],
+                   tolerance_deg: float = 2.0) -> dict[str, Any]:
+        """Fast drive to a direction of the map at the widest zoom, without saving a place.
+        ``start`` is where the still camera looks now, known to the caller. The way is
+        driven without stopping to look; the end is located in the picture and corrected
+        twice at most, and only if it is more than 2 degrees off. Returns ``ok`` (within
+        ``tolerance_deg``), ``pose``, ``error_deg``,
+        ``corrections`` and ``seconds``; when not ok, ``reason`` - then use a careful
+        drive (for example :meth:`add_place_at_pose`).
 
-    def current_pose(self, *, measure: bool = False) -> dict[str, Any]:
-        """Last known pose (pan, tilt, zoom, utc, source) without any motion; with
-        ``measure`` and an idle camera also a fresh localization of one frame."""
+        The drive never leaves the area the map was made from. ``clamped``: the target
+        lies outside, ``ok`` then means the nearest border. ``beyond_stop``: it lies
+        above the known upper end stop, so no drive can get closer."""
+        with self._exclusive("driving to a pose"):
+            return self.runner.go_to_pose(self.rig, (float(pan), float(tilt)), (float(start[0]), float(start[1])),
+                                          cancel_event=self._cancel, cfg=FastConfig(tolerance_deg=float(tolerance_deg)))
+
+    def go_home(self, *, start: tuple[float, float] | None = None) -> dict[str, Any]:
+        """Back to the home view; much faster from a known ``start`` at the widest zoom."""
+        with self._exclusive("going home"):
+            return self.runner.go_home(self.rig, cancel_event=self._cancel, start=start)
+
+    def expect_pose(self, pan: float, tilt: float, zoom: float = 1.0) -> None:
+        """Tell the controller where the camera was last seen (for example by another
+        controller on the same setup). The next action looks there first; the picture
+        decides, so a wrong hint only costs time."""
+        self.runner._remember_pose(float(pan), float(tilt), float(zoom), "caller")
+
+    def drive_progress(self) -> dict[str, Any] | None:
+        """During a drive, once its start is located: where the camera should be by
+        calculation (``pan``, ``tilt``), its ``target`` and ``running`` true. After one that was stopped or not
+        confirmed the same with ``running`` false, until a pose is known again; else
+        None. Never waits for the drive."""
+        progress = self.runner.progress
+        if progress is None:
+            return None
+        pan, tilt = progress.pose()
+        return {"pan": pan, "tilt": tilt, "target": list(progress.target), "running": progress.running}
+
+    def current_pose(self, *, measure: bool = False, near: tuple[float, float] | None = None,
+                     near_only: bool = False) -> dict[str, Any]:
+        """Where the camera looks, without any motion. The result holds
+
+        - ``last_known``: the pose after the last action that knew it (``pan``, ``tilt``,
+          ``zoom``, ``utc``, ``source``), or None;
+        - ``measured``, only with ``measure`` and an idle camera: one frame localized now
+          (``success``, ``pan``, ``tilt``, ``zoom``, ``inliers``, ``utc`` and more).
+          ``trusted`` is true up to 1.3x zoom; a closer view against the wide map is not
+          trusted.
+
+        ``near`` (pan, tilt): look around there first, on the whole map only if nothing
+        matches well - about 15 times faster when the hint is right. ``near_only``: never
+        on the whole map. Such a match can be weak (see ``inliers``): trust it only when a
+        second frame agrees or another measurement led there."""
         if measure and not self.busy:
             with self._exclusive("measuring the pose"):
-                return self.runner.current_pose(self.rig)
+                return self.runner.current_pose(self.rig, near, near_only)
         return self.runner.current_pose(None)
 
     # --------------------------------------------------------------- patrol

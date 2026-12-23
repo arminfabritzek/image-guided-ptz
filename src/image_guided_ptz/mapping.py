@@ -245,11 +245,13 @@ def localize(
     min_inliers: int = 15,
     max_roll_deg: float = 8.0,
     zoom_range: tuple[float, float] = (0.6, 12.0),
+    enough_inliers: int | None = None,
 ) -> LocalizationResult:
     """Pose of ``image`` from the best-matching keyframe.
 
     With a ``prior`` only keyframes within ``radius_deg`` (default: one FOV) are
     tried (local mode); without, all keyframes are tried (global relocalization).
+    ``enough_inliers``: stop at the first keyframe, nearest first, that matches this well.
     """
     t0 = time.perf_counter()
     exclude = exclude or set()
@@ -286,6 +288,8 @@ def localize(
                                   0.0, method, alignment=r)
         if best is None or (cand.inliers, cand.quality) > (best.inliers, best.quality):
             best = cand
+            if enough_inliers is not None and best.inliers >= enough_inliers:
+                break
     if best is None:
         return LocalizationResult(False, candidates=len(cands), seconds=time.perf_counter() - t0, method=method,
                                   reason=f"no plausible keyframe match ({rejected} rejected)", max_inliers=max_inl)

@@ -119,6 +119,46 @@ def test_overview_index_resolves_through_the_source_keyframe(sim_map):  # noqa: 
     assert (t.pan, t.tilt) == pytest.approx((kf.pan, kf.tilt), abs=0.3)
 
 
+def _at_pose(m, pan, tilt):
+    from image_guided_ptz.places import target_from_pose
+
+    return target_from_pose(m, pan, tilt, 1.0)
+
+
+def test_the_map_warning_comes_from_the_map_not_from_a_fixed_pan(sim_map):  # noqa: F811
+    """It used to warn at every pan below -100 deg, a limit measured on one camera."""
+    map_dir, _ = sim_map
+    m = KeyframeMap.load(map_dir)
+    # the same sound map, turned: its origin (the view the setup started at) lies elsewhere
+    for kf in m.keyframes:
+        kf.pan -= 130.0
+        if kf.dr_pan is not None:
+            kf.dr_pan -= 130.0
+    kf = m.keyframes[0]
+    assert kf.pan < -100
+    assert _at_pose(m, kf.pan, kf.tilt).warnings == []
+
+
+def test_a_target_where_views_were_misplaced_warns(sim_map):  # noqa: F811
+    map_dir, _ = sim_map
+    m = KeyframeMap.load(map_dir)
+    kf = m.keyframes[0]
+    assert _at_pose(m, kf.pan, kf.tilt).warnings == []
+    far = max(m.keyframes, key=lambda k: abs(k.pan - kf.pan))
+    # a view taken next to ``kf`` that the map put 90 deg away
+    lost = m.add(m.image(kf), m.features(kf), kf.pan + 90.0, kf.tilt, dr_pan=kf.pan + 1.0, dr_tilt=kf.tilt)
+    try:
+        near = _at_pose(m, kf.pan, kf.tilt).warnings
+        assert len(near) == 1 and "misplaced" in near[0], near
+        t = rect_on_image((0.4, 0.4, 0.6, 0.6), (kf.pan, kf.tilt), 1.0, m, 10.0)
+        assert len(t.warnings) == 1 and "misplaced" in t.warnings[0], t.warnings
+        assert abs(far.pan - kf.pan) > 1.2 * m.hfov()
+        assert _at_pose(m, far.pan, far.tilt).warnings == []  # elsewhere the map is sound
+    finally:
+        (map_dir / lost.image).unlink()  # the map fixture is shared
+        (map_dir / lost.features).unlink()
+
+
 def test_zoom_rounding_note_only_when_a_zoom_was_asked_and_the_place_stayed_wide():
     from image_guided_ptz.stages.places import zoom_rounding_note
 

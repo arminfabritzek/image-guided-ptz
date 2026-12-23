@@ -232,3 +232,35 @@ def test_return_home_accepts_a_residual_below_one_smallest_step(tmp_path, seed):
     assert max(abs(fc["dx"]), abs(fc["dy"])) > 8.0  # the old fixed threshold would fail this return
     assert r["ok"], (fc, tol, r["quantum_px"])
     assert all(8.0 < tol[a] <= 25.0 for a in ("pan", "tilt")), tol
+
+
+@pytest.mark.parametrize(("slack", "speed", "start_tilt"), [
+    (3.5, 6.5, -8.0), (4.0, 6.5, -8.0), (4.0, 6.5, 0.0), (3.0, 4.0, -8.0), (3.0, 4.0, 0.0)])
+def test_bringup_finds_a_working_axis_behind_large_gear_slack(tmp_path, slack, speed, start_tilt):
+    """One 300 ms pulse turns the motor about 2-3 deg: with more slack than that the reversal
+    pulse only takes up the slack, and the setup refused a camera that works."""
+    from image_guided_ptz.drivers.simulated import real_like_params
+
+    for seed in (1, 5):
+        cam = SimCamera(real_like_params(seed=seed, tilt_limits=(-45.0, 0.0), start_tilt=start_tilt,
+                                         backlash_tilt_deg=slack, tilt_speed_dps=speed), VirtualClock())
+        rig = Rig(SimulatedDriver(cam, max_pulse_ms=2000), SimulatedFrameSource(cam), cam.clock, "sim", cam)
+        rep = run_bringup(rig, out=tmp_path / f"b{seed}", sim=True)
+        tilt = [(p["tag"], p["observed_motion"]) for p in rep["pulses"] if p["axis"] == "tilt"]
+        assert rep["summary"]["tilt"]["moves"] and rep["summary"]["tilt"]["sign_ok"], (seed, tilt)
+        assert rep["summary"]["pan"]["moves"], seed
+
+
+@pytest.mark.parametrize("dead", ["pan", "tilt"])
+def test_bringup_still_reports_an_axis_that_cannot_move(tmp_path, dead):
+    from image_guided_ptz.drivers.simulated import real_like_params
+    from image_guided_ptz.stages.bringup import not_moving
+
+    cam = SimCamera(real_like_params(seed=5, tilt_limits=(-45.0, 0.0), start_tilt=-8.0,
+                                     **{f"{dead}_speed_dps": 0.0}), VirtualClock())
+    rig = Rig(SimulatedDriver(cam, max_pulse_ms=2000), SimulatedFrameSource(cam), cam.clock, "sim", cam)
+    rep = run_bringup(rig, out=tmp_path / "b", sim=True)
+    s = rep["summary"]
+    assert not s[dead]["moves"] and s["tilt" if dead == "pan" else "pan"]["moves"]
+    assert not_moving(s) == f"{dead}: no visible movement after 3 pulses"
+    assert sum(p["axis"] == dead and p["direction"] == -1 for p in rep["pulses"]) == 3

@@ -31,7 +31,7 @@ import cv2
 import numpy as np
 
 from image_guided_ptz import geometry as geo
-from image_guided_ptz.control import (ZOOM_STEP_TARGET_LN, AlignConfig, return_tolerance_px, visual_align, within_return_tolerance,
+from image_guided_ptz.control import (ZOOM_STEP_TARGET_LN, AlignConfig, last_directions, return_tolerance_px, visual_align, within_return_tolerance,
                                       zoom_match_ok, zoom_to_stop)
 from image_guided_ptz.drivers.base import MIN_PULSE_MS
 from image_guided_ptz.mapping import KeyframeMap, localize
@@ -52,6 +52,8 @@ from image_guided_ptz.places import (
 from image_guided_ptz.safety import describe_exception, sanitize
 from image_guided_ptz.session import Preempted, SafetyAbort, Session
 from image_guided_ptz.stages.common import Rig, utc_now, write_json
+from image_guided_ptz.stages.fast import GAIN_FILE, DriveGain, DriveProgress, FastConfig, fast_move
+from image_guided_ptz.stages.goto import NEAR_STRONG_INLIERS
 from image_guided_ptz.vision.align import FeatureAligner, brightness_stats
 
 # ---- criteria of a visit (frozen before the first real-camera test) ----
@@ -73,18 +75,19 @@ WIDE_STOP_NOISE_SCALE = 0.99
 # zoom (|ln|) after its last measured step (open-loop zoom is off by 15-35 % on the SV3C)
 CREATE_MAX_UNMEASURED_LN = 0.25
 ZOOM_MAX_PULSES = 8
+START_AGREES_DEG = 2.0  # a look this close to the expected direction confirms it
 ZOOM_WIDE_BELOW = 1.05  # a place below this zoom is a wide place (no zoom on a visit)
 
 
 def zoom_rounding_note(requested: float | None, actual: float | None) -> str | None:
-    """Short German warning when a zoom was asked for but the creation tolerance
+    """Short warning when a zoom was asked for but the creation tolerance
     (the reference may be up to CREATE_ZOOM_UNDER_LN wider) left the place at the
     wide stop; None otherwise. Behaviour is unchanged, this only says so."""
     if requested is None or actual is None or not (requested > ZOOM_WIDE_BELOW and actual < ZOOM_WIDE_BELOW):
         return None
     tol = round(100 * (math.exp(CREATE_ZOOM_UNDER_LN) - 1))
-    return (f"Zoom {actual:.2f}× statt verlangt {requested:.2f}×: liegt in der Toleranz beim Anlegen "
-            f"(bis {tol} % weiter), daher nicht gezoomt. Für eine Nahaufnahme das Rechteck kleiner ziehen.")
+    return (f"Zoom {actual:.2f}× instead of the requested {requested:.2f}×: within the tolerance when creating a place "
+            f"(up to {tol} % wider), so not zoomed. For a close-up draw a smaller rectangle.")
 # ---- patrol ----
 PATROL_MIN_BRIGHTNESS = 45.0  # below: go home and end (the session hard stop is 25; returns failed at dusk)
 PATROL_MAX_FAILURES = 3  # consecutive failed visits -> home and end
@@ -238,6 +241,8 @@ class PlaceRunner:
         # where a visit stood when following took it over: the zoom the visit measured
         # last (None: unknown) and the place's tilt; read once by the follower
         self.handover: dict[str, Any] | None = None
+        self.gain = DriveGain.load(self.data_dir / GAIN_FILE)
+        self.progress: DriveProgress | None = None  # of a drive until its end is located
 
     # ----------------------------------------------------------- helpers
     @property
@@ -271,26 +276,59 @@ class PlaceRunner:
     def _wide_start(self, s: Session) -> Any:
         """Localization at the widest zoom; zooms out only if the view is not wide."""
         # the start pose sets off the move to the place: two frames must agree (goto.stable_localization)
-        from image_guided_ptz.stages.goto import stable_localization
+        from image_guided_ptz.stages.goto import NEAR_STRONG_INLIERS, confirmed_localization, stable_localization
 
-        loc, _ = stable_localization(s, self.m, where="start")
+        near = self._near()
+        # with a hint, look only there before zooming out: a zoomed-in view seldom matches
+        # the wide map, and three frames on the whole map took 45 s on a small computer
+        loc, _ = stable_localization(s, self.m, prior=near, where="start")
+        # a weak match near the hint may be a similar-looking spot: the hint can be wrong
+        weak = near is not None and loc.success and loc.inliers < NEAR_STRONG_INLIERS
+        if weak and (loc.zoom or 1.0) <= WIDE_MAX_ZOOM:
+            loc, _ = stable_localization(s, self.m, where="start")
+            weak = False
         log_localization(s, "start", loc)
         zoomed_out = False
         if not loc.success or (loc.zoom or 1.0) > WIDE_MAX_ZOOM:
             if loc.success and loc.zoom:
                 s.zoom_estimate = float(loc.zoom)  # known (two frames agree); zoom_to_stop follows it down
+                if not weak:
+                    near = (loc.pan, loc.tilt)
             zoom_to_stop(s, -1)
             zoomed_out = True
-            loc, _ = stable_localization(s, self.m, where="start:wide")
+            # zooming does not turn the camera: the hint still holds
+            loc, _ = confirmed_localization(s, self.m, near, where="start:wide")
             log_localization(s, "start:wide", loc)
         else:
             s.zoom_estimate = 1.0
         return loc, zoomed_out
 
+    @staticmethod
+    def _zoom_is_off(s: Session, ref: np.ndarray) -> bool:
+        """The zoomed view matches the reference, but at a zoom that makes the visit a miss.
+        The first zoom step of a visit is large; when it matches nothing its zoom is a guess
+        and the loop ends elsewhere (simulator: at 6.5x for a place at 4.8x)."""
+        r = s.aligner.align(ref, s.settled_or_new().image)
+        return bool(zoom_match_ok(r) and abs(math.log(r.scale)) > ALIGNED_MAX_LN_SCALE)
+
+    def _near(self) -> tuple[float, float] | None:
+        """Where to look first: the last known direction, else where an unfinished
+        drive should have ended. The picture decides."""
+        p = self.last_pose
+        if p:
+            return float(p["pan"]), float(p["tilt"])
+        return self.progress.pose() if self.progress is not None else None
+
     def _remember_pose(self, pan: float | None, tilt: float | None, zoom: float | None, source: str) -> None:
         if pan is None or tilt is None:
             return
         self.last_pose = {"pan": pan, "tilt": tilt, "zoom": zoom, "utc": utc_now(), "source": source}
+        self.progress = None
+
+    def _follow_drive(self, s: Session, start: tuple[float, float], target: tuple[float, float]) -> None:
+        """From here on :attr:`progress` follows the careful drive as it does a fast one."""
+        self.last_pose = None  # unknown until the end of the drive is located
+        self.progress = s.progress = DriveProgress(start, target, s.clock.now, self.model)
 
     def _read_ref(self, target: PlaceTarget) -> np.ndarray:
         if target.ref_kind == "keyframe":
@@ -322,7 +360,9 @@ class PlaceRunner:
                                   "started_utc": utc_now()}
         ctx: dict[str, Any] = {}
         t0 = rig.clock.now()
-        cfg_wide = AlignConfig(deadband_px=2.0, max_iterations=12, match_zoom=False)
+        # 2 px is below the smallest step of many cameras (a real one: 13 px); the view
+        # then swings around the spot, which took 50 s, so one step of error is accepted
+        cfg_wide = AlignConfig(deadband_px=2.0, max_iterations=12, match_zoom=False, accept_return_after=3)
         with self._session(rig, f"place-create-{slug}", home_fn=self._zoom_out_on_failure(ctx),
                            cancel_event=cancel_event) as s:
             from image_guided_ptz.stages.goto import goto_pose
@@ -330,6 +370,7 @@ class PlaceRunner:
             loc, _ = self._wide_start(s)
             if not loc.success:
                 raise PlaceError("start view does not localize on the map")
+            self._follow_drive(s, (loc.pan, loc.tilt), (target.pan, target.tilt))
             g = goto_pose(s, self.m, self.model, (target.pan, target.tilt), current=(loc.pan, loc.tilt), visual=False)
             report["coarse"] = {k: g.get(k) for k in ("legs", "ok")}
             res = visual_align(s, ref_img, self.model, anchor=target.anchor,
@@ -345,6 +386,11 @@ class PlaceRunner:
             if res["status"] == "lost":
                 raise PlaceError("could not find the drawn spot in the camera image")
             wide = s.settled_frame()
+            if (abs(res["final_dx"]) * target.zoom > wide.width / 2
+                    or abs(res["final_dy"]) * target.zoom > wide.height / 2):
+                # e.g. a spot above the upper tilt stop: the wide view shows it, a zoomed one does not
+                raise PlaceError(f"the camera cannot turn far enough: at {target.zoom:.1f}x the drawn spot would be "
+                                 "outside the picture; choose less zoom; place not saved")
             wloc = localize(self.m, s.aligner, wide.image, prior=(target.pan, target.tilt))
             if not wloc.success:
                 wloc = localize(self.m, s.aligner, wide.image)
@@ -362,6 +408,12 @@ class PlaceRunner:
                                     tilt_deg=pose[1], cfg=AlignConfig(deadband_px=3.0, max_iterations=6, match_zoom=False),
                                     label="create:recentre")
                 report["recentre"] = {k: v for k, v in cres.items() if k != "history"}
+                if cres["status"] == "lost" and cres["pulses"] > 0:
+                    # it drove on a match that then proved wrong (simulator: up to 12 deg away).
+                    # Lost without a pulse is common at high zoom and harmless: the camera
+                    # still stands where the wide view was centred on the spot
+                    raise PlaceError("the drawn spot was lost while centring on it after the zoom, and the camera "
+                                     "had moved; place not saved. Try again, or choose less zoom")
                 ref = s.settled_frame()
                 r = s.aligner.align(wide.image, ref.image)
                 reached = float(zr["reached"])
@@ -447,14 +499,19 @@ class PlaceRunner:
         return place
 
     def zoom_blocked(self, place: Place) -> str | None:
-        """German reason why ``place`` must not be visited (its zoom lies beyond an
+        """Reason why ``place`` must not be visited (its zoom lies beyond an
         incomplete zoom table), or None."""
         return self.model.zoom_blocked_reason(place.zoom) if place.zoomed else None
 
     # ------------------------------------------------------------- visit
     def visit(self, rig: Rig, place: Place, *, cancel_event: Any = None, run_id: str | None = None,
-              save_frame: bool = True, preempt: Callable[[], bool] | None = None) -> dict[str, Any]:
+              save_frame: bool = True, preempt: Callable[[], bool] | None = None,
+              start: tuple[float, float] | None = None) -> dict[str, Any]:
         """Visit one place; returns the result (also appended to visits.jsonl).
+
+        ``start``: where the still camera looks now, at the widest zoom. A place at the
+        widest zoom is then visited with the fast drive; if the picture does not confirm
+        the place, and for every zoomed place, the careful way follows.
 
         ``preempt()`` true (checked before every pulse): another job takes the camera
         over - the camera stops where it is (no zoom-out), the result has
@@ -479,6 +536,16 @@ class PlaceRunner:
         cfg_wide = AlignConfig(deadband_px=2.0, max_iterations=10, match_zoom=False)
         cfg_zoom = AlignConfig(deadband_px=4.0, max_iterations=8, match_zoom=False)
         try:
+            if start is not None and not place.zoomed:
+                with self._fast_session(rig, f"place-visit-fast-{place.slug}", cancel_event, preempt) as s:
+                    sess.append(s)
+                    s.zoom_estimate = 1.0
+                    fast = self._fast_visit(s, place, wide_ref, ref, start)
+                sess.clear()
+                if fast is not None:
+                    self._remember_pose(place.pan, place.tilt, place.zoom, f"visit {place.slug}")
+                    out.update(fast[0])
+                    return self._finish_visit(out, t0, rig, fast[1], save_frame)
             with self._session(rig, f"place-visit-{place.slug}", home_fn=self._zoom_out_on_failure(ctx),
                                cancel_event=cancel_event, preempt=preempt) as s:
                 sess.append(s)
@@ -487,6 +554,7 @@ class PlaceRunner:
                 out["start"] = {"localization": loc.to_dict(), "zoomed_out": zoomed_out}
                 if not loc.success:
                     raise PlaceError("start view does not localize on the map")
+                self._follow_drive(s, (loc.pan, loc.tilt), (place.pan, place.tilt))
                 g = goto_pose(s, self.m, self.model, (place.pan, place.tilt), current=(loc.pan, loc.tilt),
                               visual=False)
                 out["coarse"] = {"legs": len(g.get("legs") or []), "ok": g.get("ok"),
@@ -519,14 +587,15 @@ class PlaceRunner:
                     focal = self.m.focal_wide_px * zr["reached"]
                     zres = visual_align(s, ref, self.model, focal_px=focal, tilt_deg=place.tilt, cfg=cfg_zoom,
                                         label="visit:zoom")
-                    if zres["status"] == "lost":
+                    if zres["status"] == "lost" or self._zoom_is_off(s, ref):
                         # one fallback through the wide view (a gust, a wrong first zoom step)
                         out["fallback_zoom"] = True
                         zoom_to_stop(s, -1)
                         visual_align(s, wide_ref, self.model, focal_px=self.m.focal_wide_px, tilt_deg=place.tilt,
                                      cfg=cfg_wide, label="visit:wide-again")
                         zr = zoom_closed_loop(s, self.model, wide_ref, place.zoom, under=VISIT_ZOOM_TOL_LN,
-                                              over=VISIT_ZOOM_TOL_LN, label="visit-again")
+                                              over=VISIT_ZOOM_TOL_LN, label="visit-again",
+                                              max_step_ln=ZOOM_STEP_TARGET_LN)  # every step measured
                         focal = self.m.focal_wide_px * zr["reached"]
                         zres = visual_align(s, ref, self.model, focal_px=focal, tilt_deg=place.tilt, cfg=cfg_zoom,
                                             label="visit:zoom-again")
@@ -587,11 +656,128 @@ class PlaceRunner:
         return out
 
     # -------------------------------------------------------------- home
-    def go_home(self, rig: Rig, *, cancel_event: Any = None) -> dict[str, Any]:
+    def _fast_session(self, rig: Rig, name: str, cancel_event: Any,
+                      preempt: Callable[[], bool] | None = None) -> Session:
+        return Session(rig.driver, rig.frames, name=name, clock=rig.clock, settle_s=_session_settle(self.model),
+                       return_home=False, cancel_event=cancel_event, guard_external=False, known_start=True,
+                       preempt=preempt)
+
+    def _fast(self, s: Session, target: tuple[float, float], start: tuple[float, float],
+              cfg: FastConfig) -> dict[str, Any]:
+        def show(progress: DriveProgress) -> None:
+            self.progress = progress
+
+        self.last_pose = None  # unknown until the end of the drive is located
+        try:
+            return fast_move(s, self.m, self.model, target, start=start, gain=self.gain, cfg=cfg, on_progress=show)
+        finally:
+            if self.progress is not None:
+                self.progress.end()
+
+    def upper_tilt_stop(self) -> float | None:
+        """Tilt of the upper end stop, if the setup found it at one of its views."""
+        try:
+            views = json.loads((self.data_dir / "home.json").read_text(encoding="utf-8"))["views"].values()
+            return max((float(v["wide_pose"][1]) for v in views if v.get("at_upper_tilt_stop")), default=None)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
+    def go_to_pose(self, rig: Rig, target: tuple[float, float], start: tuple[float, float], *,
+                   cancel_event: Any = None, cfg: FastConfig | None = None) -> dict[str, Any]:
+        """Fast drive from ``start`` (known, widest zoom); see :mod:`image_guided_ptz.stages.fast`."""
+        with self._fast_session(rig, "go-to-pose", cancel_event) as s:
+            cfg = cfg or FastConfig()
+            out = self._fast(s, target, start, cfg)
+        stop = self.upper_tilt_stop()
+        out["beyond_stop"] = stop is not None and target[1] > stop + cfg.tolerance_deg
+        if out["pose"] is not None:
+            self._remember_pose(out["pose"][0], out["pose"][1], 1.0, "fast drive")
+        return out
+
+    def _fast_to_view(self, s: Session, pose: tuple[float, float], ref: np.ndarray, start: tuple[float, float],
+                      label: str) -> dict[str, Any] | None:
+        """Fast drive to ``pose`` and one alignment on the wide picture ``ref`` taken
+        there; the alignment's result, or None when the drive did not get near it."""
+        # the alignment below corrects what is left; only an end too far off for it
+        # (6 degrees after a real drive of 79) gets a correction first
+        near = self.m.vfov() / 4
+        moved = self._fast(s, pose, start, FastConfig(aim_deg=near, good_enough_deg=near, tolerance_deg=near))
+        if moved["pose"] is not None:
+            self._remember_pose(moved["pose"][0], moved["pose"][1], 1.0, "fast drive")
+        if not moved["ok"]:
+            return None
+        # an error below the camera's smallest step stays: backing off and coming
+        # again took 9 pulses and 33 s on a real camera and gained 2 px of 800. Slow
+        # commands make small steps too long, and the view then swings around the
+        # goal: the return tolerance is enough
+        res = visual_align(s, ref, self.model, focal_px=self.model.focal_wide_px, tilt_deg=pose[1],
+                           cfg=AlignConfig(deadband_px=6.0, max_iterations=8, max_stagnant=8, match_zoom=False,
+                                           max_backoffs=0, accept_return_after=0,
+                                           settle_s=FastConfig().settle_s, inter_axis_pause_s=0.0),
+                           label=label)
+        s.log(f"{label}_align", status=res["status"], pulses=res["pulses"], quantum_px=res["quantum_px"],
+              errors_px=[[h["dx"], h["dy"]] for h in res["history"]])
+        self.gain.directions.update({k: v for k, v in last_directions(s).items() if v is not None})
+        return res
+
+    def _fast_visit(self, s: Session, place: Place, wide_ref: np.ndarray, ref: np.ndarray,
+                    start: tuple[float, float]) -> tuple[dict[str, Any], np.ndarray] | None:
+        """A visit at the widest zoom from a known direction: the fields of its result and
+        the picture, or None when the picture does not confirm the place."""
+        from image_guided_ptz.settle import NotSettled
+
+        try:
+            res = self._fast_to_view(s, (place.pan, place.tilt), wide_ref, start, "visit")
+            if res is None or res["status"] == "lost":
+                return None
+            image = s.settled_or_new().image
+        except NotSettled:
+            return None
+        final = final_check(s.aligner, ref, image, self.m.focal_wide_px * place.zoom)
+        if not final["hit"]:
+            return None
+        return {"fast": True, "final": final, "brightness": brightness_stats(image)["mean"],
+                "wide": {k: res.get(k) for k in ("status", "iterations", "pulses", "final_dx", "final_dy")},
+                "pulses": len(s.pulses)}, image
+
+    def _fast_home(self, rig: Rig, start: tuple[float, float], cancel_event: Any) -> dict[str, Any] | None:
+        """Fast drive to the home direction and one alignment on the home picture; None
+        when that did not end within the return tolerance."""
+        hv = self.home_view()
+        ref = cv2.imread(str(hv.reference))
+        if ref is None or hv.zoom > ZOOM_WIDE_BELOW:
+            return None
+        t0 = rig.clock.now()
+        with self._fast_session(rig, "home", cancel_event) as s:
+            res = self._fast_to_view(s, hv.wide_pose, ref, start, "home")
+        if res is None:
+            return None
+        fc = {"success": res["status"] != "lost", "dx": res["final_dx"], "dy": res["final_dy"],
+              "scale": res["final_scale"], "quality": res["final_quality"]}
+        tol = return_tolerance_px(res.get("quantum_px"))
+        if not within_return_tolerance(fc, tol):
+            return None
+        self._remember_pose(hv.wide_pose[0], hv.wide_pose[1], hv.zoom, "home")
+        return {"ok": True, "final_check": fc, "tolerance_px": tol, "error": None, "fast": True,
+                "corrections": res["pulses"], "seconds": rig.clock.now() - t0}
+
+    def go_home(self, rig: Rig, *, cancel_event: Any = None,
+                start: tuple[float, float] | None = None) -> dict[str, Any]:
+        """Back to the home view. From a known ``start`` (widest zoom) with the fast
+        drive; if that is not confirmed, or without a start, with the careful one."""
+        from image_guided_ptz.settle import NotSettled
         from image_guided_ptz.stages.restore import restore_from_home_file
 
-        rep = restore_from_home_file(rig, self.data_dir / "home.json", self.m, self.model, target=None,
-                                     out=self.data_dir / "stage_reports" / "places_home", cancel_event=cancel_event)
+        if start is not None:
+            try:
+                fast = self._fast_home(rig, start, cancel_event)
+            except NotSettled:
+                fast = None
+            if fast is not None:
+                return fast
+        rep = restore_from_home_file(rig, self.data_dir / "home.json", self.m, self.model, target=None, near=self._near(),
+                                     out=self.data_dir / "stage_reports" / "places_home", cancel_event=cancel_event,
+                                     on_located=lambda s, at: self._follow_drive(s, at, self.home_view().wide_pose))
         fc = rep.get("final_check") or {}
         tol = return_tolerance_px((rep.get("align") or {}).get("quantum_px"))
         ok = within_return_tolerance(fc, tol)
@@ -602,13 +788,21 @@ class PlaceRunner:
             self.last_pose = None
         return {"ok": ok, "final_check": fc, "tolerance_px": tol, "error": rep.get("error")}
 
-    def current_pose(self, rig: Rig | None = None) -> dict[str, Any]:
-        """Last known pose (no motion). With a rig and a wide-ish view: measured now
-        by global localization (a zoomed view against the wide map is not trusted)."""
+    def current_pose(self, rig: Rig | None = None, near: tuple[float, float] | None = None,
+                     near_only: bool = False) -> dict[str, Any]:
+        """Last known pose (no motion). With a rig and a wide-ish view: measured now,
+        around ``near`` first if given, else (or if nothing matches strongly there) on
+        the whole map, unless ``near_only`` (a zoomed view against the wide map is not
+        trusted)."""
         out: dict[str, Any] = {"last_known": self.last_pose}
         if rig is not None:
             frame = rig.frames.read()
-            loc = localize(self.m, FeatureAligner(), frame.image)
+            aligner = FeatureAligner()
+            loc = None
+            if near is not None:
+                loc = localize(self.m, aligner, frame.image, prior=near, enough_inliers=NEAR_STRONG_INLIERS)
+            if loc is None or not (near_only or (loc.success and loc.inliers >= NEAR_STRONG_INLIERS)):
+                loc = localize(self.m, aligner, frame.image)
             meas = loc.to_dict()
             meas["utc"] = utc_now()
             meas["trusted"] = bool(loc.success and (loc.zoom or 1.0) <= 1.3)
@@ -630,6 +824,8 @@ class PatrolConfig:
     max_hold_s: float = PATROL_MAX_HOLD_S  # a held or extended dwell never lasts longer than this
     takeover_min_boxes: int = PATROL_TAKEOVER_MIN_BOXES
     max_takeovers: int = PATROL_MAX_TAKEOVERS
+    # where the still camera looks at the start (pan, tilt), at the widest zoom, if known
+    start: tuple[float, float] | None = None
 
 
 class VisitHold:
@@ -704,6 +900,8 @@ class Patrol:
         self.clock0 = rig.clock.now()
         self.wall0 = datetime.now(UTC).timestamp()
         self.position = "unknown"  # "home" | slug | "unknown"
+        # direction at the widest zoom that a picture confirmed; the next drive is fast from it
+        self.stands_at = self.cfg.start
         self.blocked: dict[str, str] = {}  # slug -> reason (zoom beyond an incomplete zoom table)
         self.status: dict[str, Any] = {"state": "idle"}
 
@@ -764,6 +962,7 @@ class Patrol:
             self.hold.end()
         before = self.status
         self._set_status(state="following", interrupted=before.get("state"), place=before.get("place"))
+        self.stands_at = None
         res = self.follow.run()
         home = res.get("home") or {}
         self.position = "home" if home.get("ok") else "unknown"
@@ -786,10 +985,26 @@ class Patrol:
                 keep.append(p)
         return keep
 
+    def _start(self) -> tuple[float, float] | None:
+        """Where the next fast drive starts: the last confirmed direction, if one look at
+        the picture still agrees (somebody may have moved the camera meanwhile)."""
+        expected, self.stands_at = self.stands_at, None
+        if expected is None:
+            return None
+        seen = self.runner.current_pose(self.rig, near=expected, near_only=True)["measured"]
+        if not seen["trusted"] or (seen["zoom"] or 1.0) > WIDE_MAX_ZOOM:
+            return None
+        off = math.hypot((seen["pan"] - expected[0]) * math.cos(math.radians(expected[1])), seen["tilt"] - expected[1])
+        return expected if off <= START_AGREES_DEG else None
+
     def _home(self) -> dict[str, Any]:
         self._set_status(state="going_home")
-        res = self.runner.go_home(self.rig, cancel_event=self.cancel_event)
+        start = self._start()
+        res = self.runner.go_home(self.rig, cancel_event=self.cancel_event, start=start)
         self.position = "home" if res["ok"] else "unknown"
+        if res["ok"]:
+            hv = self.runner.home_view()
+            self.stands_at = hv.wide_pose if hv.zoom <= ZOOM_WIDE_BELOW else None
         return res
 
     def run(self) -> dict[str, Any]:
@@ -841,9 +1056,11 @@ class Patrol:
                     self.hold.start()
                 before_attempt = state["last_attempt"].get(place.slug)
                 state["last_attempt"][place.slug] = self.wall()
+                start = None if place.zoomed else self._start()
+                self.stands_at = None
                 try:
                     res = self.runner.visit(self.rig, place, cancel_event=self.cancel_event, run_id=run_id,
-                                            preempt=self._takeover(run, place))
+                                            preempt=self._takeover(run, place), start=start)
                 except SafetyAbort as exc:
                     self._record(state, place, {"error": f"safety: {exc}", "hit": False}, run)
                     self.position = "unknown"
@@ -871,6 +1088,8 @@ class Patrol:
                 failed = bool(res.get("error")) or not res.get("in_frame")
                 fails = fails + 1 if failed else 0
                 self.position = "unknown" if res.get("error") else place.slug
+                if res.get("hit") and not place.zoomed:
+                    self.stands_at = (place.pan, place.tilt)
                 if fails >= self.cfg.max_failures:
                     reason = f"{fails} failed visits in a row"
                     break

@@ -89,6 +89,37 @@ def stable_localization(s: Session, m: KeyframeMap, *, frames: int = LOC_FRAMES,
     return failed, tried
 
 
+# A search near an expected pose tries few keyframes, so a wrong match has no better one
+# beside it. Alone it counts only with this many inliers: false matches on the real camera
+# had 15-80, correct daylight ones 270-470. Weaker ones need a second frame or the whole map.
+NEAR_STRONG_INLIERS = 100
+
+
+def near_localization(s: Session, m: KeyframeMap, near: tuple[float, float], *, where: str = "near",
+                      trust_within_deg: float | None = None) -> LocalizationResult:
+    """Where the settled view is, searched only near ``near``: one frame if it matches
+    strongly (and within ``trust_within_deg``), else two that agree; never the whole map."""
+    loc = localize(m, s.aligner, s.settled_or_new().image, prior=near, enough_inliers=NEAR_STRONG_INLIERS)
+    strong = loc.success and loc.inliers >= NEAR_STRONG_INLIERS
+    if strong and (trust_within_deg is None or geo.angular_distance((loc.pan, loc.tilt), near) <= trust_within_deg):
+        s.log("localize_near", where=where, accepted=True, pan=loc.pan, tilt=loc.tilt, zoom=loc.zoom,
+              inliers=loc.inliers, seconds=loc.seconds)
+        return loc
+    return stable_localization(s, m, prior=near, where=where)[0]
+
+
+def confirmed_localization(s: Session, m: KeyframeMap, near: tuple[float, float] | None, *,
+                           where: str) -> tuple[Any, list[dict[str, Any]]]:
+    """Two agreeing frames, searched near ``near`` first and on the whole map only if that
+    finds nothing strong. On a small computer the whole map costs 15 s per frame, the
+    neighbourhood under 1 s."""
+    if near is not None:
+        loc, tried = stable_localization(s, m, prior=near, where=f"{where}:near")
+        if loc.success and loc.inliers >= NEAR_STRONG_INLIERS:
+            return loc, tried
+    return stable_localization(s, m, where=where)
+
+
 def pan_delta(m: KeyframeMap, frm: float, to: float) -> float:
     """Pan move from ``frm`` to ``to`` (map degrees). The short way round only when that
     way stays inside the map's pan extent (half an image width beyond the outer
@@ -146,7 +177,8 @@ def goto_pose(
         current = (loc.pan, loc.tilt)
     out["start"] = list(current)
     # coarse open-loop move; after a long move (more than half the image) or a
-    # failed localization dead reckoning is not trusted: relocalize globally and
+    # failed localization dead reckoning is not trusted: only a strong match near it
+    # counts, else relocalize globally; then
     # drive another leg until the target lies well inside the image (real camera:
     # one 124 deg move into the distorted left part of the map ended 25 deg short)
     # every localization between legs is confirmed by a second frame (stable_localization),
@@ -164,7 +196,7 @@ def goto_pose(
         mv = move_by(session, model, d_pan, d_tilt, label="goto:coarse", tilt_deg=current[1])  # pan runs first, at this tilt
         dr = (current[0] + mv["predicted_deg"]["pan"], current[1] + mv["predicted_deg"]["tilt"])
         if long_move:
-            loc, tried = stable_localization(session, m, where="goto:leg")
+            loc, tried = confirmed_localization(session, m, dr, where="goto:leg")
             if not loc.success:
                 loc, tried = stable_localization(session, m, prior=dr, where="goto:leg-prior")
         else:
@@ -187,6 +219,8 @@ def goto_pose(
         if not loc.success:
             break
         current = (loc.pan, loc.tilt)
+        if session.progress is not None:
+            session.progress.correct(current)
         rem_pan = pan_delta(m, current[0], target[0]) * math.cos(math.radians(current[1]))
         if not cut and abs(rem_pan) <= 0.35 * m.hfov() and abs(target[1] - current[1]) <= 0.35 * m.vfov():
             break

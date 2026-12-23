@@ -1,3 +1,3 @@
-"""PTZ test bench: vision-only calibration, mapping and goto for cheap PTZ cameras."""
+"""Drive PTZ cameras without position feedback, steered only by the camera image."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

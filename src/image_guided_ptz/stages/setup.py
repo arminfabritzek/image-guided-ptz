@@ -36,6 +36,7 @@ import json
 import math
 import os
 import random
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -46,8 +47,9 @@ from typing import Any, Callable
 import cv2
 import numpy as np
 
+from image_guided_ptz import __version__
 from image_guided_ptz import geometry as geo
-from image_guided_ptz.config import DATA_DIR, REPORTS_DIR, SOURCE_ROOT
+from image_guided_ptz.config import DATA_DIR, REPORTS_DIR, SOURCE_ROOT, is_source_checkout
 from image_guided_ptz.control import return_tolerance_px, within_return_tolerance
 from image_guided_ptz.drivers.base import Capabilities
 from image_guided_ptz.mapping import KeyframeMap, localize
@@ -95,6 +97,10 @@ START_MIN_INLIERS = 50  # median inliers with the neighbours (real setup: home v
 # maps: home views 0.89 and 0.98, cables in front of a white wall 0.07-0.36.
 START_MIN_DENSITY_RATIO = 0.6
 DENSITY_MIN_OVERLAP = 0.15
+# The start view is judged by the neighbours that overlap it most. Farther ones match weakly
+# if at all, and only the matched ones are counted: a view that three distant views happened
+# to match as well was refused (real camera: 286 instead of 613, limit 325).
+START_NEIGHBOURS = 3
 START_MAX_NONROT = 0.10  # near wall (real setup: a near wall 0.115; home view 0.076, distant views 0.03-0.05)
 START_MAX_OFFSET_FOV = 0.5  # the top-row keyframe used for the check lies within half an image of the start pan
 END_STOP_MARGIN_FOV = 0.5  # candidates at least half an image width away from a pan end stop
@@ -154,9 +160,9 @@ class SetupConfig:
 
 HOME_GUARD_MAX_SHIFT = 0.10  # of the image width/height
 HOME_GUARD_MAX_LN_SCALE = 0.10
-HOME_GUARD_MESSAGE = ("Kamera steht nicht auf der Heimansicht, bitte erst 'Nach Hause' "
-                      "(Webseite oder `image-guided-ptz places --data-dir <Ordner> home`). "
-                      "Soll die jetzige Ansicht die neue Heimansicht werden: `--new-home`.")
+HOME_GUARD_MESSAGE = ("The camera is not at its home view. Drive it home first "
+                      "(web page or `image-guided-ptz places --data-dir <folder> home`). "
+                      "To make the current view the new home view: `--new-home`.")
 
 
 def home_reference_image(data_dir: Path, home_file: Path | None) -> tuple[Path | None, str | None]:
@@ -164,7 +170,7 @@ def home_reference_image(data_dir: Path, home_file: Path | None) -> tuple[Path |
     (a resumed setup), else the ``home`` view of ``home_file``."""
     own = data_dir / "views" / "home.jpg"
     if own.exists():
-        return own, "eigene Heimansicht dieses Setups"
+        return own, "this setup's own home view"
     if home_file is not None and home_file.exists():
         try:
             view = (json.loads(home_file.read_text()).get("views") or {}).get("home") or {}
@@ -172,7 +178,7 @@ def home_reference_image(data_dir: Path, home_file: Path | None) -> tuple[Path |
             return None, None
         ref = view.get("reference")
         if ref and (home_file.parent / ref).exists():
-            return home_file.parent / ref, f"Heimansicht aus {home_file}"
+            return home_file.parent / ref, f"home view of {home_file}"
     return None, None
 
 
@@ -183,21 +189,21 @@ def check_start_at_home(rig: Rig, ref_path: Path, aligner: Any | None = None) ->
     ref = cv2.imread(str(ref_path))
     cur = rig.frames.read().image
     if ref is None:
-        return {"ok": False, "reason": f"Referenzbild nicht lesbar: {ref_path}"}
+        return {"ok": False, "reason": f"reference image not readable: {ref_path}"}
     if ref.shape[:2] != cur.shape[:2]:
         ref = cv2.resize(ref, (cur.shape[1], cur.shape[0]))
     r = (aligner or FeatureAligner()).align(ref, cur)
     h, w = cur.shape[:2]
     out: dict[str, Any] = {"reference": str(ref_path), "match": bool(r.success), "inliers": r.inliers}
     if not r.success:
-        return {**out, "ok": False, "reason": "kein Bildabgleich mit der Heimansicht"}
+        return {**out, "ok": False, "reason": "no image match with the home view"}
     out.update(dx=r.pixel_dx, dy=r.pixel_dy, scale=r.scale)
     ok = (abs(r.pixel_dx) <= HOME_GUARD_MAX_SHIFT * w and abs(r.pixel_dy) <= HOME_GUARD_MAX_SHIFT * h
           and abs(math.log(r.scale or 1.0)) <= HOME_GUARD_MAX_LN_SCALE)
     out["ok"] = ok
     if not ok:
-        out["reason"] = (f"Versatz {r.pixel_dx:+.0f}/{r.pixel_dy:+.0f} px, Maßstab {r.scale:.2f} "
-                         f"(erlaubt {HOME_GUARD_MAX_SHIFT:.0%} des Bildes, Maßstab ±10 %)")
+        out["reason"] = (f"offset {r.pixel_dx:+.0f}/{r.pixel_dy:+.0f} px, scale {r.scale:.2f} "
+                         f"(allowed: {HOME_GUARD_MAX_SHIFT:.0%} of the image, scale ±10 %)")
     return out
 
 
@@ -211,14 +217,18 @@ class NeedsUser(Exception):
 
 # ------------------------------------------------------------------ state
 def _git_commit() -> dict[str, Any]:
+    if not is_source_checkout(SOURCE_ROOT):  # installed: git would report whatever repository surrounds it
+        return {"commit": f"v{__version__}", "dirty": False}
     try:
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=SOURCE_ROOT, capture_output=True, text=True,
                               timeout=5).stdout.strip()
         dirty = bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=SOURCE_ROOT,
                                     capture_output=True, text=True, timeout=5).stdout.strip())
-        return {"commit": head or None, "dirty": dirty}
-    except Exception:  # noqa: BLE001
-        return {"commit": None, "dirty": None}
+        if head:
+            return {"commit": head, "dirty": dirty}
+    except Exception:  # noqa: BLE001 - no git: the version has to do
+        pass
+    return {"commit": f"v{__version__}", "dirty": None}
 
 
 def load_state(data_dir: Path) -> dict[str, Any]:
@@ -333,26 +343,32 @@ def keyframe_metrics(m: KeyframeMap) -> dict[int, dict[str, Any]]:
     f = m.focal_wide_px
     k = np.array([[f, 0, m.width / 2], [0, f, m.height / 2], [0, 0, 1.0]])
     ki = np.linalg.inv(k)
-    per: dict[int, dict[str, list[float]]] = {kf.id: {"inliers": [], "nonrot": [], "density": []}
+    per: dict[int, dict[str, list[Any]]] = {kf.id: {"inliers": [], "nonrot": [], "density": [], "near": []}
                                               for kf in m.keyframes}
     for e in m.edges:
         if not e.get("success") or e.get("H") is None:
             continue
         nr = _nonrot(e["H"], k, ki)
         dens = _edge_density(m, e)
+        overlap = _overlap(m, e["i"], e["j"])
         for a in (e["i"], e["j"]):
             if a in per:
                 per[a]["inliers"].append(float(e.get("inliers") or 0))
                 per[a]["nonrot"].append(nr)
+                per[a]["near"].append((overlap, dens, nr))
                 if dens is not None:
                     per[a]["density"].append(dens)
     out: dict[int, dict[str, Any]] = {}
     for kid, d in per.items():
+        near = sorted(d["near"], key=lambda x: -x[0])[:START_NEIGHBOURS]
+        near_dens = [x[1] for x in near if x[1] is not None]
         out[kid] = {
             "edges": len(d["inliers"]),
             "inliers_median": statistics.median(d["inliers"]) if d["inliers"] else 0.0,
             "nonrot_median": statistics.median(d["nonrot"]) if d["nonrot"] else float("inf"),
             "density_median": statistics.median(d["density"]) if d["density"] else None,
+            "near_density": statistics.median(near_dens) if near_dens else None,
+            "near_nonrot": statistics.median(x[2] for x in near) if near else float("inf"),
         }
     return out
 
@@ -409,7 +425,8 @@ def select_anchors(m: KeyframeMap, *, pan_limits: tuple[float, float] | None = N
 
 def check_home_view(m: KeyframeMap, pose: tuple[float, float]) -> dict[str, Any]:
     """Is the view at ``pose`` usable as home? Judged on the nearest top-row
-    keyframe: enough stable features, not a near wall."""
+    keyframe and the neighbours that overlap it most: enough stable features, not a near
+    wall."""
     hf = m.hfov()
     cands = score_views(m, top_row_only=True)
     if not cands:
@@ -419,7 +436,8 @@ def check_home_view(m: KeyframeMap, pose: tuple[float, float]) -> dict[str, Any]
     problems = []
     if offset > START_MAX_OFFSET_FOV * hf:
         problems.append(f"no top-row keyframe within half an image of pan {pose[0]:.1f} ({offset:.1f} deg away)")
-    dens = c.get("density_median")
+    dens = c.get("near_density", c.get("density_median"))
+    nonrot = c.get("near_nonrot", c.get("nonrot_median", float("inf")))
     ref = map_density(m) if dens is not None else None
     if c.get("edges", 0) < 2:
         problems.append(f"too few stable features ({c.get('edges', 0)} matched neighbours)")
@@ -428,12 +446,13 @@ def check_home_view(m: KeyframeMap, pose: tuple[float, float]) -> dict[str, Any]
         if c.get("inliers_median", 0) < START_MIN_INLIERS:
             problems.append(f"too few stable features ({c.get('inliers_median', 0):.0f} median inliers)")
     elif dens < START_MIN_INLIERS or dens < START_MIN_DENSITY_RATIO * ref:
-        problems.append(f"too few stable features ({dens:.0f} inliers per full overlap, "
+        problems.append(f"fewer matching details than usual on this map ({dens:.0f} inliers per full overlap, "
                         f"the map's median is {ref:.0f})")
-    if c.get("nonrot_median", float("inf")) > START_MAX_NONROT:
-        problems.append(f"near wall / strong parallax (non-rotational error {c.get('nonrot_median', float('inf')):.3f})")
+    if nonrot > START_MAX_NONROT:
+        problems.append(f"near objects shift against the background (non-rotational error {nonrot:.3f}, "
+                        f"limit {START_MAX_NONROT:.2f})")
     return {"keyframe": c["id"], "keyframe_pose": [c["pan"], c["tilt"]], "offset_deg": offset,
-            "inliers_median": c.get("inliers_median"), "nonrot_median": c.get("nonrot_median"),
+            "inliers_median": c.get("inliers_median"), "nonrot_median": nonrot,
             "density_median": dens, "map_density": ref, "problems": problems}
 
 
@@ -632,18 +651,28 @@ class SetupRunner:
 
     # 1
     def stage_bringup(self) -> dict[str, Any]:
-        from image_guided_ptz.stages.bringup import run_bringup
+        from image_guided_ptz.stages.bringup import not_moving, run_bringup
 
         out = self.work / "bringup"
         rep = run_bringup(self.rig, out=out, sim=self.cfg.sim)
         self._copy_json(out, "bringup")
         s = rep.get("summary") or {}
-        if not all((s.get(ax) or {}).get("moves") for ax in ("pan", "tilt")):
-            raise RuntimeError(f"bring-up: pan/tilt do not move visibly ({ {a: s.get(a) for a in ('pan', 'tilt')} })")
+        dead = not_moving(s)
+        if dead:
+            raise RuntimeError(f"bring-up: {dead} ({ {a: s.get(a) for a in ('pan', 'tilt')} })")
         probe = None
         caps = self.rig.driver.capabilities
         if caps.position_feedback:
             probe = self._position_probe()
+        if s.get("return_home_ok") is False:
+            # its zoom pulses end just off the wide stop (simulator: 1.02-1.06x), and no zoom
+            # pulse is small enough for calibrate to come back to such a start view; the
+            # stop itself is reached exactly
+            from image_guided_ptz.control import zoom_to_stop
+
+            with Session(self.rig.driver, self.rig.frames, name="setup-bringup-wide", clock=self.rig.clock,
+                         return_home=False) as session:
+                zoom_to_stop(session, -1)
         self._check_return("bringup", s)
         vc = verified_capabilities(caps, s, probe)
         self.state["capabilities"] = vc
@@ -678,8 +707,8 @@ class SetupRunner:
         path (it works on any camera) and say so in the report."""
         if self._variant(stage) == variant:
             self.state.setdefault("notes", []).append(
-                f"{stage}: Die Kamera meldet verifizierte Positionsrückmeldung, die Variante '{variant}' ist aber noch "
-                "nicht gebaut; der Puls-/Bildweg wurde verwendet")
+                f"{stage}: the camera has verified position feedback, but the variant '{variant}' is not built "
+                "yet; the pulse and image method was used")
 
     def _check_return(self, stage: str, summary: dict[str, Any] | None, *, critical: bool = False) -> None:
         """A stage session that did not get back to its start view.
@@ -698,7 +727,7 @@ class SetupRunner:
                                "range and map would not share the measured frame")
         self.state.setdefault("return_misses", []).append(stage)
         self.state.setdefault("notes", []).append(
-            f"{stage}: Rückkehr zur Startansicht verfehlt; die folgenden Stufen orientieren sich am Kartenbild")
+            f"{stage}: did not get back to the start view; the following stages find their position on the map")
 
     # 2
     def stage_calibrate(self) -> dict[str, Any]:
@@ -864,8 +893,9 @@ class SetupRunner:
         if not sel["usable"]:
             self._write_views(m, None, anchors)  # anchors are useful even without a home
             raise NeedsUser(
-                "the start view is not usable as home (" + "; ".join(sel["check"]["problems"]) + "). "
-                f"Point the camera at the view you want and run: image-guided-ptz set-home --data-dir {self.data} "
+                "the start view may be hard to find again (" + "; ".join(sel["check"]["problems"]) + "). "
+                "The map is kept. To use this view all the same, or another one, point the camera there and run: "
+                f"image-guided-ptz set-home --data-dir {shlex.quote(str(self.data))} "
                 "(or rerun setup with --home <keyframe>), then run the setup command again")
         res: dict[str, Any] = {"selection": sel,
                                "anchors": [{k: a[k] for k in ("id", "pan", "tilt", "score")} for a in anchors]}
@@ -1132,28 +1162,28 @@ class SetupRunner:
 
     @staticmethod
     def _zoom_incomplete_reason(tried: list[dict[str, Any]], failure: str | None) -> str:
-        """Why the zoom table is incomplete, in German, from the spots tried."""
+        """Why the zoom table is incomplete, from the spots tried."""
         uns = [t for t in tried if t.get("status") == "unsteady"]
         bad = [t for t in tried if t.get("status") == "level_failed"]
         nogo = [t for t in tried if t.get("status") == "goto_failed"]
         parts = []
         if tried and len(uns) == len(tried):
-            parts.append(f"alle {len(uns)} angefahrenen Messpunkte hatten eine unruhige Bildmitte "
-                         "(das Bild bewegte sich zwischen ruhigen Aufnahmen, wahrscheinlich Wind in Blättern)")
+            parts.append(f"all {len(uns)} measuring spots visited had an unsteady image centre "
+                         "(the image moved between still frames, probably wind in leaves)")
         else:
             if uns:
-                parts.append(f"{len(uns)} Messpunkt(e) mit unruhiger Bildmitte (wahrscheinlich Wind)")
+                parts.append(f"{len(uns)} measuring spot(s) with an unsteady image centre (probably wind)")
             for t in bad:
                 lvl = t.get("failed_level")
-                parts.append(f"an Keyframe {t['id']} scheiterte die Stufe "
-                             + (f"{lvl:.1f}×".replace(".", ",") if isinstance(lvl, (int, float)) else "?")
-                             + f" ({t.get('error') or 'ohne Angabe'})")
+                parts.append(f"at keyframe {t['id']} the zoom level "
+                             + (f"{lvl:.1f}×" if isinstance(lvl, (int, float)) else "?")
+                             + f" failed ({t.get('error') or 'no details'})")
             if nogo:
-                parts.append(f"{len(nogo)} Messpunkt(e) nicht angefahren")
+                parts.append(f"{len(nogo)} measuring spot(s) not reached")
         if not tried:
-            parts.append("kein Messpunkt in der Karte")
+            parts.append("no measuring spot on the map")
         elif failure == "no further steady spot" and len(uns) < len(tried):
-            parts.append("keine weiteren Messpunkte")
+            parts.append("no further measuring spots")
         return "; ".join(parts)
 
     def _start_pose(self, m: KeyframeMap, mdl: MotionModel) -> tuple[tuple[float, float], str]:
@@ -1371,25 +1401,25 @@ def verdict(state: dict[str, Any]) -> dict[str, Any]:
     for name in STAGES:
         if not done(name):
             err = (stg.get(name) or {}).get("error")
-            reasons.append(f"Stufe {name} nicht abgeschlossen" + (f": {err}" if err else ""))
+            reasons.append(f"stage {name} not finished" + (f": {err}" if err else ""))
     if done("localization"):
         rate = ((stg["localization"].get("summary") or {}).get("global_success_rate"))
         if rate is None or rate < LOC_MIN_SUCCESS:
-            reasons.append(f"Relokalisierung leave-one-out {rate} < {LOC_MIN_SUCCESS}")
+            reasons.append(f"leave-one-out relocalization {rate} < {LOC_MIN_SUCCESS}")
     if done("selfcheck"):
         sc = stg["selfcheck"].get("summary") or {}
         n, ok = sc.get("goto_n", 0), sc.get("goto_ok", 0)
         if n == 0 or n - ok > GOTO_MAX_FAILURES:
-            reasons.append(f"Anfahrziele: {ok}/{n} innerhalb {GOTO_MAX_ERROR_FOV:.0%} Bildbreite "
-                           f"(erlaubt: höchstens {GOTO_MAX_FAILURES} Fehlschlag)")
+            reasons.append(f"targets: {ok}/{n} reached within {GOTO_MAX_ERROR_FOV:.0%} of the image width "
+                           f"(at most {GOTO_MAX_FAILURES} may miss)")
         if not (sc.get("relocalization") or {}).get("ok"):
-            reasons.append("Relokalisierung aus zufälliger Pose fehlgeschlagen")
+            reasons.append("relocalization from a random pose failed")
         if not sc.get("return_home_ok"):
-            reasons.append("Rückkehr nach dem Selbsttest nicht innerhalb der Toleranz "
-                           f"(mindestens {HOME_MAX_PX:.0f} px, höchstens ein kleinster Schritt)")
+            reasons.append("the return after the self-check ended outside the tolerance "
+                           f"({HOME_MAX_PX:.0f} px, or one smallest step if that is larger)")
     if done("return_home") and not (stg["return_home"].get("summary") or {}).get("ok"):
-        reasons.append("Abschließende Fahrt zur Heimansicht nicht innerhalb der Toleranz "
-                       f"(mindestens {HOME_MAX_PX:.0f} px, höchstens ein kleinster Schritt)")
+        reasons.append("the final drive to the home view ended outside the tolerance "
+                       f"({HOME_MAX_PX:.0f} px, or one smallest step if that is larger)")
     warnings: list[str] = []
     zsum = (stg.get("zoom") or {}).get("summary") or {}
     if done("zoom") and zsum.get("complete") is False:
@@ -1400,19 +1430,19 @@ def verdict(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def zoom_incomplete_warning(zsum: dict[str, Any]) -> str:
-    """The German warning for a setup whose zoom table is incomplete."""
-    missing = ", ".join(_f(z, 1).replace(".", ",") + "×" for z in zsum.get("levels_missing") or [])
+    """The warning for a setup whose zoom table is incomplete."""
+    missing = ", ".join(_f(z, 1) + "×" for z in zsum.get("levels_missing") or [])
     top = zsum.get("valid_up_to") or 1.0
-    cover = (f"Gemessen ist nur der Bereich bis {_f(top, 1).replace('.', ',')}×" if top > 1.05
-             else "Keine Zoomstufe ist gemessen")
-    return (f"Zoomtabelle unvollständig: es fehlen die Stufen {missing or '–'}. Grund: {zsum.get('reason') or 'unbekannt'}. "
-            f"{cover}; Orte mit stärkerem Zoom sind gesperrt, Weitwinkel-Orte funktionieren normal. "
-            "Die Zoommessung später (z. B. bei Windstille) allein nachholen: "
-            "image-guided-ptz setup --data-dir <Ordner> --redo-zoom")
+    cover = (f"Only the range up to {_f(top, 1)}× is measured" if top > 1.05
+             else "No zoom level is measured")
+    return (f"Zoom table incomplete: missing levels {missing or '–'}. Reason: {zsum.get('reason') or 'unknown'}. "
+            f"{cover}; places with more zoom are blocked, wide places work normally. "
+            "Repeat only the zoom measurement later (e.g. without wind): "
+            "image-guided-ptz setup --data-dir <folder> --redo-zoom")
 
 
-_RULE_DE = {"start direction": "Startrichtung (wohin die Kamera beim Start zeigte), weiteste Brennweite, oberer Anschlag",
-            "set-home (user)": "Nutzer (image-guided-ptz set-home)", "override (--home)": "Nutzer (--home)"}
+_RULE_TEXT = {"start direction": "start direction (where the camera looked at the start), widest view, upper stop",
+            "set-home (user)": "user (image-guided-ptz set-home)", "override (--home)": "user (--home)"}
 
 
 def _f(x: Any, nd: int = 1) -> str:
@@ -1432,65 +1462,65 @@ def _fmt_s(x: float | None) -> str:
 
 
 def render_report(state: dict[str, Any], cfg: SetupConfig) -> str:
-    v = state.get("verdict") or {"result": "NICHT FERTIG", "reasons": ["Einrichtung noch nicht abgeschlossen"]}
+    v = state.get("verdict") or {"result": "NOT FINISHED", "reasons": ["the setup is not finished yet"]}
     stg = state.get("stages", {})
     inv = state.get("invocations", [])
     commits = {(i.get("commit"), i.get("dirty")) for i in inv}
-    lines = [f"# Einrichtung `{cfg.data_dir.name}`", "",
-             f"**Ergebnis: {v['result']}**", ""]
+    lines = [f"# Setup `{cfg.data_dir.name}`", "",
+             f"**Result: {v['result']}**", ""]
     if v.get("reasons"):
-        lines += ["Gründe:", ""] + [f"- {r}" for r in v["reasons"]] + [""]
+        lines += ["Reasons:", ""] + [f"- {r}" for r in v["reasons"]] + [""]
     for w in v.get("warnings") or []:
-        lines += [f"> **Warnung:** {w}", ""]
-    lines += ["## Stufen", "", "| Stufe | Status | Dauer | Versuche |", "|---|---|---|---|"]
+        lines += [f"> **Warning:** {w}", ""]
+    lines += ["## Stages", "", "| Stage | Status | Duration | Attempts |", "|---|---|---|---|"]
     total = 0.0
     for name in STAGES:
         st = stg.get(name) or {}
         total += st.get("seconds") or 0.0
         pz = st.get("chunks_paused")
-        lines.append(f"| {name} | {st.get('status', 'offen')} | {_fmt_s(st.get('seconds'))} | {st.get('attempts', 0)}"
-                     + (f" (dazu {pz} Pause(n) wegen Zeitbudget)" if pz else "") + " |")
-    lines += ["", f"Summe der Stufen: {_fmt_s(total)}.", ""]
-    lines += ["## Aufrufe", "",
-              f"- Anzahl Aufrufe des Befehls: {len(inv)}"
-              + (" (in Abschnitten, jeweils derselbe Befehl)" if len(inv) > 1 else ""),
-              f"- Code-Stand: {', '.join(f'{c[:10] if c else '?'}{' (geändert)' if d else ''}' for c, d in commits)}"
-              + (" – **Code zwischen den Aufrufen geändert**" if len(commits) > 1 else ""),
-              f"- Automatische Wiederholungen einer Stufe: {sum(max(0, (stg.get(n) or {}).get('attempts', 0) - 1) for n in STAGES)}",
-              "- Eingriffe von Hand: keine durch das Programm erkennbar (Änderungen am Code würden oben als zweiter Code-Stand erscheinen).",
+        lines.append(f"| {name} | {st.get('status', 'open')} | {_fmt_s(st.get('seconds'))} | {st.get('attempts', 0)}"
+                     + (f" (plus {pz} pause(s) for the time budget)" if pz else "") + " |")
+    lines += ["", f"All stages: {_fmt_s(total)}.", ""]
+    lines += ["## Runs", "",
+              f"- Runs of the command: {len(inv)}"
+              + (" (in parts, the same command each time)" if len(inv) > 1 else ""),
+              f"- Code version: {', '.join(f'{c[:10] if c else '?'}{' (modified)' if d else ''}' for c, d in commits)}"
+              + (" – **the code changed between the runs**" if len(commits) > 1 else ""),
+              f"- Automatic repeats of a stage: {sum(max(0, (stg.get(n) or {}).get('attempts', 0) - 1) for n in STAGES)}",
+              "- Manual changes: none the program can see (a changed code would show above as a second version).",
               ""]
     caps = state.get("capabilities") or {}
     if caps:
-        lines += ["## Fähigkeiten der Kamera (gemessen, nicht nur gemeldet)", "",
-                  f"- variable Geschwindigkeit: {'ja' if caps.get('variable_speed') else 'nein'} "
-                  f"(gemeldet: {'ja' if caps.get('declared', {}).get('variable_speed') else 'nein'}, "
-                  f"Verhältnis schnell/langsam {_f(caps.get('evidence', {}).get('speed_ratio_fast_over_slow'), 2)})",
-                  f"- Positionsrückmeldung: {'ja' if caps.get('position_feedback') else 'nein'} "
-                  f"(gemeldet: {'ja' if caps.get('declared', {}).get('position_feedback') else 'nein'})", ""]
+        lines += ["## Camera capabilities (measured, not only declared)", "",
+                  f"- variable speed: {'yes' if caps.get('variable_speed') else 'no'} "
+                  f"(declared: {'yes' if caps.get('declared', {}).get('variable_speed') else 'no'}, "
+                  f"ratio fast/slow {_f(caps.get('evidence', {}).get('speed_ratio_fast_over_slow'), 2)})",
+                  f"- position feedback: {'yes' if caps.get('position_feedback') else 'no'} "
+                  f"(declared: {'yes' if caps.get('declared', {}).get('position_feedback') else 'no'})", ""]
     rng = (stg.get("range") or {}).get("summary") or {}
     mp = (stg.get("map") or {}).get("summary") or {}
     if rng or mp:
-        lines += ["## Bereich und Karte", ""]
+        lines += ["## Range and map", ""]
         if rng:
-            lines.append(f"- Pan-Bereich {_f(rng.get('pan_range_deg'))}°, endlos: {'ja' if rng.get('pan_endless') else 'nein'}; "
-                         f"Tilt-Bereich {_f(rng.get('tilt_range_deg'))}°")
+            lines.append(f"- Pan range {_f(rng.get('pan_range_deg'))}°, endless: {'yes' if rng.get('pan_endless') else 'no'}; "
+                         f"tilt range {_f(rng.get('tilt_range_deg'))}°")
         if mp:
-            lines.append(f"- Karte: {mp.get('keyframes')} Bilder, Pan {_f(mp.get('pan_span'))}°, Tilt {_f(mp.get('tilt_span'))}°, "
-                         f"{mp.get('chunks')} Abschnitt(e) der Kartenerweiterung")
+            lines.append(f"- Map: {mp.get('keyframes')} images, pan {_f(mp.get('pan_span'))}°, tilt {_f(mp.get('tilt_span'))}°, "
+                         f"{mp.get('chunks')} part(s) of map extension")
         lines.append("")
     hm = (stg.get("home") or {}).get("summary") or {}
     if hm:
         sel = hm.get("selection") or {}
         chk = sel.get("check") or {}
-        lines += ["## Heimansicht", "",
-                  f"- Gewählt durch: {_RULE_DE.get(sel.get('rule'), sel.get('rule'))}, Pose {_f(hm.get('home_pose'))}°"
-                  + (f", am oberen Anschlag: {'ja' if (hm.get('tilt_to_stop') or {}).get('reached_stop') else 'nein'}"
+        lines += ["## Home view", "",
+                  f"- Chosen by: {_RULE_TEXT.get(sel.get('rule'), sel.get('rule'))}, pose {_f(hm.get('home_pose'))}°"
+                  + (f", at the upper stop: {'yes' if (hm.get('tilt_to_stop') or {}).get('reached_stop') else 'no'}"
                      if hm.get("tilt_to_stop") else ""),
-                  f"- Prüfung (nur Ablehnung, keine Auswahl): {'brauchbar' if not chk.get('problems') else '; '.join(chk['problems'])}"
-                  f" (Keyframe {chk.get('keyframe')}, {_f(chk.get('inliers_median'), 0)} Inlier, Parallaxe {_f(chk.get('nonrot_median'), 3)})"]
+                  f"- Check (can only reject, not choose): {'usable' if not chk.get('problems') else '; '.join(chk['problems'])}"
+                  f" (keyframe {chk.get('keyframe')}, {_f(chk.get('inliers_median'), 0)} inliers, parallax {_f(chk.get('nonrot_median'), 3)})"]
         for i, a in enumerate(hm.get("anchors") or [], 1):
-            lines.append(f"- Relokalisierungs-Anker {i}: Keyframe {a['id']} bei Pan {_f(a['pan'])}°, Tilt {_f(a['tilt'])}° "
-                         f"(Score {_f(a['score'], 0)}; Ansicht `anchor_{i}` in home.json)")
+            lines.append(f"- Relocalization anchor {i}: keyframe {a['id']} at pan {_f(a['pan'])}°, tilt {_f(a['tilt'])}° "
+                         f"(score {_f(a['score'], 0)}; view `anchor_{i}` in home.json)")
         lines.append("")
     zm = (stg.get("zoom") or {}).get("summary") or {}
     if zm:
@@ -1498,38 +1528,38 @@ def render_report(state: dict[str, Any], cfg: SetupConfig) -> str:
         pr = sp.get("probe") or {}
         fc = zm.get("return_home_final") or {}
         if sp.get("near_horizon"):
-            kind = (f"nahe am Horizont (Bildmitte höchstens {_f(ZOOM_SPOT_MAX_BELOW_HORIZON_DEG, 0)}° darunter), "
-                    "also eher entfernte Struktur; die Entfernung selbst wird nicht gemessen")
+            kind = (f"near the horizon (image centre at most {_f(ZOOM_SPOT_MAX_BELOW_HORIZON_DEG, 0)}° below it), "
+                    "so probably distant structure; the distance itself is not measured")
         else:
-            kind = (f"Ausweichpunkt mehr als {_f(ZOOM_SPOT_MAX_BELOW_HORIZON_DEG, 0)}° unter dem Horizont, "
-                    "wahrscheinlich nahe Struktur (Boden, Wand): kein Punkt nahe am Horizont war brauchbar")
+            kind = (f"fallback spot more than {_f(ZOOM_SPOT_MAX_BELOW_HORIZON_DEG, 0)}° below the horizon, "
+                    "probably near structure (floor, wall): no spot near the horizon was usable")
         used = zm.get("spots_used") or [sp.get("id")]
-        lines += ["## Zoom-Kalibrierung", "",
-                  f"- Kalibrierpunkt: Keyframe {sp.get('id')} bei Pan {_f(sp.get('pan'))}°, Tilt {_f(sp.get('tilt'))}° "
-                  f"(nicht an der Heimansicht; {kind}; {sp.get('centre_features')} Merkmale in der Bildmitte; "
-                  f"{zm.get('spots_tried')} Punkt(e) angefahren"
-                  + (f"; gemessen an Keyframe {', '.join(str(i) for i in used)}" if len(used) > 1 else "") + ")",
-                  f"- Bildmitte vor dem Hineinzoomen: größte Verschiebung {_f(pr.get('max_shift_px'), 2)} px, "
-                  f"kleinste Korrelation {_f(pr.get('min_response'), 2)} → {'ruhig' if pr.get('ok') else 'nicht ruhig'} "
-                  f"(Grenzen {_f(ZOOM_PROBE_MAX_SHIFT_PX, 2)} px, {_f(ZOOM_PROBE_MIN_RESPONSE, 2)})"]
+        lines += ["## Zoom calibration", "",
+                  f"- Calibration spot: keyframe {sp.get('id')} at pan {_f(sp.get('pan'))}°, tilt {_f(sp.get('tilt'))}° "
+                  f"(not at the home view; {kind}; {sp.get('centre_features')} features in the image centre; "
+                  f"{zm.get('spots_tried')} spot(s) visited"
+                  + (f"; measured at keyframe {', '.join(str(i) for i in used)}" if len(used) > 1 else "") + ")",
+                  f"- Image centre before zooming in: largest shift {_f(pr.get('max_shift_px'), 2)} px, "
+                  f"lowest correlation {_f(pr.get('min_response'), 2)} → {'steady' if pr.get('ok') else 'not steady'} "
+                  f"(limits {_f(ZOOM_PROBE_MAX_SHIFT_PX, 2)} px, {_f(ZOOM_PROBE_MIN_RESPONSE, 2)})"]
         for rj in zm.get("spots_rejected") or []:
             rp = rj.get("probe") or {}
             if rj.get("status") == "level_failed":
                 kept = rj.get("levels_done") or []
-                lines.append(f"- Keyframe {rj.get('id')}: Zoomstufe {_f(rj.get('failed_level'), 1)}× scheiterte ({rj.get('error')}); "
-                             + (f"die Stufen {', '.join(_f(x, 1) + '×' for x in kept)} von dort gelten, der Rest wurde am "
-                                "nächsten ruhigen Punkt gemessen" if kept else "weiter am nächsten ruhigen Punkt"))
+                lines.append(f"- Keyframe {rj.get('id')}: zoom level {_f(rj.get('failed_level'), 1)}× failed ({rj.get('error')}); "
+                             + (f"the levels {', '.join(_f(x, 1) + '×' for x in kept)} from there count, the rest was measured at "
+                                "the next steady spot" if kept else "went on at the next steady spot"))
                 continue
-            why = {"unsteady": f"Bildmitte nicht ruhig ({_f(rp.get('max_shift_px'), 2)} px, Korrelation {_f(rp.get('min_response'), 2)})",
-                   "goto_failed": f"nicht angefahren ({rj.get('error')})"}.get(rj.get("status") or "", str(rj.get("status")))
-            lines.append(f"- Verworfen: Keyframe {rj.get('id')}: {why}")
+            why = {"unsteady": f"image centre not steady ({_f(rp.get('max_shift_px'), 2)} px, correlation {_f(rp.get('min_response'), 2)})",
+                   "goto_failed": f"not reached ({rj.get('error')})"}.get(rj.get("status") or "", str(rj.get("status")))
+            lines.append(f"- Rejected: keyframe {rj.get('id')}: {why}")
         lines += [
-                  f"- Zoombereich {_f(zm.get('zoom_max'))}×, Zoomgeschwindigkeit hinein {_f(zm.get('rate_in'), 3)}/s, "
-                  f"heraus {_f(zm.get('rate_out'), 3)}/s (ln Maßstab pro Sekunde)"]
+                  f"- Zoom range {_f(zm.get('zoom_max'))}×, zoom speed in {_f(zm.get('rate_in'), 3)}/s, "
+                  f"out {_f(zm.get('rate_out'), 3)}/s (ln scale per second)"]
         if zm.get("complete") is False:
-            lines.append("- **Zoomtabelle unvollständig** – fehlende Stufen "
+            lines.append("- **Zoom table incomplete** – missing levels "
                          + ", ".join(_f(z, 1) + "×" for z in zm.get("levels_missing") or [])
-                         + f"; gültig bis {_f(zm.get('valid_up_to'), 2)}×; Grund: {zm.get('reason')}")
+                         + f"; valid up to {_f(zm.get('valid_up_to'), 2)}×; reason: {zm.get('reason')}")
         lv = zm.get("zoom_speed_levels") or []
         if lv:
             from image_guided_ptz.stages.zoomcheck import ZOOM_FINE_MIN_DISTINCT, ZOOM_FINE_RANGE, distinct_zooms
@@ -1537,65 +1567,65 @@ def render_report(state: dict[str, Any], cfg: SetupConfig) -> str:
             good = [x["reached"] for x in lv if not x.get("error") and not x.get("same_zoom_as")]
             fine = distinct_zooms(good)
             lo, hi = ZOOM_FINE_RANGE
-            lines.append(f"- Feinbereich {_f(lo, 2)}–{_f(hi, 2)}×: {len(fine)} verschiedene gemessene Zoomwerte "
-                         f"({', '.join(_f(z, 2) + '×' for z in fine) or '–'}; verlangt {ZOOM_FINE_MIN_DISTINCT}). "
-                         "Jede Zeile gilt für den im Bild gemessenen Zoom, nicht für die Nennstufe.")
-            lines.append("- Schwenken und Neigen bei Zoom (Anteil der Weitwinkel-Geschwindigkeit, fester Sprung pro Puls):")
+            lines.append(f"- Fine range {_f(lo, 2)}–{_f(hi, 2)}×: {len(fine)} distinct measured zooms "
+                         f"({', '.join(_f(z, 2) + '×' for z in fine) or '–'}; required {ZOOM_FINE_MIN_DISTINCT}). "
+                         "Each row holds for the zoom measured in the image, not for the nominal level.")
+            lines.append("- Pan and tilt at zoom (share of the wide-view speed, fixed jump per pulse):")
             for x in lv:
-                name = "Zusatzstufe" if x.get("fill") else f"Stufe {_f(x.get('target'), 1)}×"
-                at = f" ({name}{', Keyframe ' + str(x.get('spot')) if len(used) > 1 else ''})"
+                name = "extra level" if x.get("fill") else f"level {_f(x.get('target'), 1)}×"
+                at = f" ({name}{', keyframe ' + str(x.get('spot')) if len(used) > 1 else ''})"
                 if x.get("error"):
-                    lines.append(f"  - {_f(x.get('reached'), 2)}×{at}: gescheitert, {x['error']}")
+                    lines.append(f"  - {_f(x.get('reached'), 2)}×{at}: failed, {x['error']}")
                     continue
                 if x.get("same_zoom_as"):
-                    lines.append(f"  - Stufe {_f(x.get('target'), 1)}×: Zoom ließ sich nicht von {_f(x['same_zoom_as'], 2)}× "
-                                 "trennen, nicht noch einmal gemessen")
+                    lines.append(f"  - level {_f(x.get('target'), 1)}×: same zoom as the measured {_f(x['same_zoom_as'], 2)}×, "
+                                 "not measured again")
                     continue
                 parts = []
                 for a in ("pan", "tilt"):
                     d = x.get(a) or {}
                     f, i = d.get("factor"), d.get("intercept_deg")
-                    parts.append(f"{a.capitalize()} {_f(100 * f, 0) if f else '–'} %, Sprung "
+                    parts.append(f"{a.capitalize()} {_f(100 * f, 0) if f else '–'} %, jump "
                                  f"{_f(i, 2) if i is not None else '–'}°")
                 lines.append(f"  - {_f(x.get('reached'), 2)}×{at}: " + "; ".join(parts))
-        lines += [f"- Rückkehr zur Heimansicht: {'ok' if zm.get('return_home_ok') else 'verfehlt'} ({_f(fc.get('dx'))}/{_f(fc.get('dy'))} px)",
+        lines += [f"- Return to the home view: {'ok' if zm.get('return_home_ok') else 'missed'} ({_f(fc.get('dx'))}/{_f(fc.get('dy'))} px)",
                   ""]
     loc = (stg.get("localization") or {}).get("summary") or {}
     sc = (stg.get("selfcheck") or {}).get("summary") or {}
     if loc or sc:
-        lines += ["## Selbsttest", ""]
+        lines += ["## Self-check", ""]
         if loc:
-            lines.append(f"- Relokalisierung leave-one-out: {_f(loc.get('global_success_rate'), 2)} (Grenze {LOC_MIN_SUCCESS})")
+            lines.append(f"- Leave-one-out relocalization: {_f(loc.get('global_success_rate'), 2)} (limit {LOC_MIN_SUCCESS})")
         for t in sc.get("targets", []):
             e = t.get("final_error_fov")
-            lines.append(f"- Ziel Keyframe {t['keyframe']}: {'ok' if t['ok'] else 'verfehlt'}, Restfehler "
-                         f"{'–' if e is None else f'{100 * e:.2f} %'} Bildbreite, {t.get('legs')} Teilfahrt(en)")
+            lines.append(f"- Target keyframe {t['keyframe']}: {'ok' if t['ok'] else 'missed'}, remaining error "
+                         f"{'–' if e is None else f'{100 * e:.2f} %'} of the image width, {t.get('legs')} leg(s)")
         rl = sc.get("relocalization") or {}
         if rl:
-            lines.append(f"- Relokalisierung aus zufälliger Pose (Seed {rl.get('seed')}): "
-                         f"{'ok' if rl.get('ok') else 'fehlgeschlagen'}, {rl.get('inliers')} Inlier")
+            lines.append(f"- Relocalization from a random pose (seed {rl.get('seed')}): "
+                         f"{'ok' if rl.get('ok') else 'failed'}, {rl.get('inliers')} inliers")
         fc = sc.get("return_home_final") or {}
-        lines.append(f"- Rückkehr nach dem Selbsttest: {_f(fc.get('dx'))}/{_f(fc.get('dy'))} px")
+        lines.append(f"- Return after the self-check: {_f(fc.get('dx'))}/{_f(fc.get('dy'))} px")
         lines.append("")
     rh = (stg.get("return_home") or {}).get("summary") or {}
     if rh:
         fc = rh.get("final_check") or {}
-        lines += ["## Ende", "", f"- Kamera steht auf der Heimansicht: {'ja' if rh.get('ok') else 'nein'} "
+        lines += ["## End", "", f"- Camera at the home view: {'yes' if rh.get('ok') else 'no'} "
                   f"({_f(fc.get('dx'))}/{_f(fc.get('dy'))} px)", ""]
     if state.get("notes"):
-        lines += ["## Hinweise", ""] + [f"- {x}" for x in state["notes"]] + [""]
+        lines += ["## Notes", ""] + [f"- {x}" for x in state["notes"]] + [""]
     if state.get("recoveries"):
-        lines += ["## Rückholung vor einer Wiederholung", ""]
+        lines += ["## Recovery before a repeat", ""]
         for r in state["recoveries"]:
             fc = r.get("final_check") or {}
-            lines.append(f"- vor dem zweiten Versuch von {r.get('stage')}: "
-                         + ("zurück an der Startansicht" if r.get("ok") else "nicht bestätigt")
+            lines.append(f"- before the second attempt of {r.get('stage')}: "
+                         + ("back at the start view" if r.get("ok") else "not confirmed")
                          + (f" ({_f(fc.get('dx'))}/{_f(fc.get('dy'))} px)" if fc.get("success") else "")
-                         + (f"; Fehler: {r['error']}" if r.get("error") else ""))
+                         + (f"; error: {r['error']}" if r.get("error") else ""))
         lines.append("")
     failed = [(n, (stg.get(n) or {}).get("error")) for n in STAGES if (stg.get(n) or {}).get("error")]
     if failed:
-        lines += ["## Fehler", ""] + [f"- {n}: {e}" for n, e in failed] + [""]
+        lines += ["## Errors", ""] + [f"- {n}: {e}" for n, e in failed] + [""]
     return "\n".join(lines)
 
 
@@ -1605,7 +1635,7 @@ def set_home(rig: Rig, data_dir: Path, *, tilt_to_stop: bool = False, sim: bool 
     from image_guided_ptz.stages.views import define_view
 
     if not (data_dir / "map" / "map.json").exists() or not (data_dir / "calibration.yaml").exists():
-        raise SystemExit(f"{data_dir} holds no setup map: run image-guided-ptz setup --data-dir {data_dir} first")
+        raise SystemExit(f"{data_dir} holds no setup map: run image-guided-ptz setup --data-dir {shlex.quote(str(data_dir))} first")
     return define_view(rig, MotionModel.load(data_dir / "calibration.yaml"), KeyframeMap.load(data_dir / "map"),
                        name="home", home_file=data_dir / "home.json", map_dir=data_dir / "map",
                        tilt_to_stop=tilt_to_stop, set_default=True, sim=sim, out=data_dir / "stage_reports" / "set_home",

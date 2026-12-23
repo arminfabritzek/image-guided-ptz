@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ from image_guided_ptz.mapping import KeyframeMap
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.session import SafetyAbort, Session
 from image_guided_ptz.stages.common import Rig, report_dir, utc_now, write_json
-from image_guided_ptz.stages.goto import goto_pose, stable_localization
+from image_guided_ptz.stages.goto import NEAR_STRONG_INLIERS, confirmed_localization, goto_pose, stable_localization
 
 
 def idle_watch(session: Session, seconds: float, *, interval_s: float = 2.0, threshold_px: float = 2.5) -> dict[str, Any]:
@@ -62,15 +63,27 @@ TILT_SEARCH_PULSES = 6
 TILT_SEARCH_STEP_FOV = 1 / 3
 
 
-def tilt_up_search(s: Session, m: KeyframeMap, model: MotionModel, failed: Any) -> tuple[Any, list[dict[str, Any]]]:
+def tilt_up_search(s: Session, m: KeyframeMap, model: MotionModel, failed: Any,
+                   near: tuple[float, float] | None = None) -> tuple[Any, list[dict[str, Any]]]:
     """Lost at the wide stop: tilt up in bounded steps, localize after each; stops at
-    the upper end stop. Returns the localization (failed if none) and the steps."""
+    the upper end stop. Returns the localization (failed if none) and the steps.
+    With ``near``, the direction the search starts from by calculation, every other step
+    looks only around the calculated direction (the whole map takes 15 s per frame on a
+    small computer). Not all of them: the calculation can be wrong, and the camera would
+    tilt past the map without a look at it. Two steps are less than an image height."""
     step = TILT_SEARCH_STEP_FOV * m.vfov()
     steps: list[dict[str, Any]] = []
     loc = failed
-    for _ in range(TILT_SEARCH_PULSES):
+    for i in range(TILT_SEARCH_PULSES):
         mv = move_by(s, model, 0.0, step, detect_stall=True, label="restore:tilt-up")
-        loc, tried = stable_localization(s, m, where="restore:tilt-up")
+        if near is None:
+            loc, tried = stable_localization(s, m, where="restore:tilt-up")
+        else:
+            near = (near[0], near[1] + step)
+            loc, tried = stable_localization(s, m, prior=near, where="restore:tilt-up")
+            weak = not loc.success or loc.inliers < NEAR_STRONG_INLIERS
+            if weak and (loc.success or mv.get("stalled") or i % 2 == 1 or i == TILT_SEARCH_PULSES - 1):
+                loc, tried = stable_localization(s, m, where="restore:tilt-up")
         steps.append({"tilt_deg": step, "stalled": mv.get("stalled"), "frames": tried, "success": loc.success})
         if loc.success or mv.get("stalled"):
             break
@@ -89,6 +102,8 @@ def run_restore(
     out: Path | None = None,
     idle_watch_s: float = 0.0,
     cancel_event: Any = None,
+    near: tuple[float, float] | None = None,
+    on_located: Callable[[Session, tuple[float, float]], None] | None = None,
 ) -> dict[str, Any]:
     ref = cv2.imread(str(reference))
     if ref is None:
@@ -109,15 +124,17 @@ def run_restore(
                 # near object swinging in the wind); zooming out was harmless - confirm stillness before any pan/tilt
                 report["start_unverified"] = True
                 report["stationarity_recheck"] = s.require_still().evidence
-            loc, tried = stable_localization(s, m, where="restore")
+            loc, tried = confirmed_localization(s, m, near, where="restore")
             report["localization_frames"] = tried
             if not loc.success:
-                loc, steps = tilt_up_search(s, m, model, loc)
+                loc, steps = tilt_up_search(s, m, model, loc, near)
                 report["tilt_search"] = steps
             report["localization"] = loc.to_dict()
             if not loc.success:
                 report["error"] = "global relocalization failed"
                 return report
+            if on_located is not None:
+                on_located(s, (loc.pan, loc.tilt))
             # the wide view is textured and known again: guard against foreign motion
             s.settled_frame()
             s.guard_external = True
@@ -143,6 +160,11 @@ def run_restore(
     return report
 
 
+class HomeViewError(RuntimeError):
+    """``home.json`` is missing or names no usable view (an error of the setup data, so an
+    application can catch it; the command line prints only the message)."""
+
+
 def load_views(home_file: Path) -> dict[str, Any]:
     """``{"views": {name: view}, "default": name}``; the old flat format
     (one view at the top level) is read as the view ``day1``."""
@@ -164,25 +186,28 @@ def resolve_view(home_file: Path, target: str | None) -> tuple[str, dict[str, An
     data = load_views(home_file)
     name = target or data.get("default")
     if not name or name not in data["views"]:
-        raise SystemExit(f"no view {name!r} in {home_file} (known: {sorted(data['views'])})")
+        raise HomeViewError(f"no view {name!r} in {home_file} (known: {sorted(data['views'])})")
     return name, data["views"][name]
 
 
 def restore_from_home_file(rig: Rig, home_file: Path, m: KeyframeMap | None, model: MotionModel, *,
                            target: str | None = None, sim: bool = False, out: Path | None = None,
-                           idle_watch_s: float = 0.0, cancel_event: Any = None) -> dict[str, Any]:
+                           idle_watch_s: float = 0.0, cancel_event: Any = None,
+                           near: tuple[float, float] | None = None,
+                           on_located: Callable[[Session, tuple[float, float]], None] | None = None) -> dict[str, Any]:
     """Restore a named view of ``home.json`` (reference image relative to the
     file, wide pose, zoom, optionally its own map directory)."""
     if not home_file.exists():
-        raise SystemExit(f"no home definition in {home_file}")
+        raise HomeViewError(f"no home definition in {home_file}")
     name, view = resolve_view(home_file, target)
     if view.get("map_dir"):
         m = KeyframeMap.load(home_file.parent / view["map_dir"])
     if m is None:
-        raise SystemExit(f"view {name!r} names no map and none was given")
+        raise HomeViewError(f"view {name!r} names no map and none was given")
     report = run_restore(rig, m, model, wide_pose=(float(view["wide_pose"][0]), float(view["wide_pose"][1])),
                          reference=home_file.parent / view["reference"], start_zoom=float(view["start_zoom"]),
-                         sim=sim, out=out, idle_watch_s=idle_watch_s, cancel_event=cancel_event)
+                         sim=sim, out=out, idle_watch_s=idle_watch_s, cancel_event=cancel_event, near=near,
+                         on_located=on_located)
     report["target"] = name
     report["summary"] = {
         "target": name,

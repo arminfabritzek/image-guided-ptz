@@ -5,34 +5,36 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   privacy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Privacy check (tracked files and the whole history)
         run: |
           python3 tools/privacy_check.py --all
           python3 tools/privacy_check.py --history
 
   tests-linux:
-    # Information only: the same suites on Linux arm64 and x86_64, where a few
-    # setup and zoom tests are known to fail (see docs/decisions.md and the
-    # roadmap). Runs only when started by hand, so a push does not show a red
-    # mark for a known gap. The required runs on macOS are in tests-macos.yml.
-    if: github.event_name == 'workflow_dispatch'
+    # Automatic only in the public repository, like tests-macos.yml; elsewhere by hand.
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'arminfabritzek/image-guided-ptz'
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04-arm, ubuntu-latest]
         end_stop: [camera, motor]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
       - run: pip install -e '.[dev]' 'opencv-python-headless==5.1.0.95'  # the tested version (docs/decisions.md)

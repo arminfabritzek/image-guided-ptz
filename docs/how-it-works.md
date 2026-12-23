@@ -105,6 +105,27 @@ cam.start_patrol(); ...; cam.stop_patrol(); cam.close()
 
 Only one camera action runs at a time; a second one raises `Busy`.
 
+### Fast drive
+
+A visit stops, waits and matches after every pulse. When the caller already knows where
+the still camera looks, `go_to_pose(pan, tilt, start=(pan, tilt))` is much shorter:
+
+1. The whole way is planned before the first pulse and cut to the area the map covers,
+   with 10 % reserve for a drive that runs too far.
+2. The pulses follow each other without waiting, pan first, then tilt. Each one keeps
+   the driver's length limit and ends with its own stop, so a lost connection never
+   leaves more than one pulse running.
+3. One look at the end, searched only near the expected pose, and at most one correction.
+4. `ok` is true only if the picture shows a pose within 2 degrees of the target.
+
+How far the camera really turns compared with the motion model is learned per direction
+from every longer move and kept in `drive_gain.json` in the setup folder.
+`drive_progress()` tells during the drive where the camera should be by calculation.
+`go_home(start=...)` uses the same drive and then one alignment on the home picture; if
+that is not within the return tolerance, the careful return follows. All other actions
+now look near the last known pose first and search the whole map only if that fails;
+`expect_pose(pan, tilt)` gives them that hint.
+
 ## Safety
 
 - Credentials only from a gitignored `.env`; never printed, logged or written
@@ -122,11 +143,22 @@ Only one camera action runs at a time; a second one raises `Busy`.
 
 ## Files and paths
 
-- `.env` (see `.env.example`): `PTZ_HOST`, `PTZ_ONVIF_PORT`, `PTZ_USER`,
-  `PTZ_PASSWORD`, optional `PTZ_RTSP_URL` without credentials.
-- Session journals go to `data/sessions/`, reports to `reports/`. Both, and the
-  `.env` lookup, are relative to the source tree unless `IMAGE_GUIDED_PTZ_HOME`
-  points elsewhere.
+One folder holds the camera settings (`.env`), session journals (`data/sessions/`) and reports
+(`reports/`). `image-guided-ptz paths` shows it. The first rule that fits decides:
+
+1. `IMAGE_GUIDED_PTZ_HOME`, if it is set.
+2. A source checkout uses the checkout itself.
+3. An installed package uses the data folder of the user: `~/.local/share/image-guided-ptz` on Linux
+   (or below `XDG_DATA_HOME`), `~/Library/Application Support/image-guided-ptz` on macOS.
+
+Before 0.3.0 an installed package without the variable wrote into its Python environment
+(`lib/python3.12/data`). Such files are still used, with a warning, until the folder of rule 3 exists.
+If another folder is in use while files are still there, a warning and `image-guided-ptz paths` name both.
+To move, stop the program and move `data/`, `reports/` and `.env` there.
+
+- `.env`: `PTZ_HOST`, `PTZ_ONVIF_PORT`, `PTZ_USER`, `PTZ_PASSWORD`, optional `PTZ_RTSP_URL` without
+  credentials. The same names work as environment variables.
+- The map, calibration and places of a setup live in the folder given with `--data-dir`.
 
 ## Diagnostic commands
 

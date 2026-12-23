@@ -39,10 +39,6 @@ PATROL_STATE_FILE = "patrol_state.json"
 VISITS_DIR = "visits"
 VISITS_LOG = "visits.jsonl"
 
-# the left part of the SV3C map (pan < -100) is distorted (measured on a real camera): a
-# rectangle drawn there may not end where it was drawn
-DISTORTED_PAN_BELOW_DEG = -100.0
-
 # a keyframe whose map pose lies this far from where dead reckoning put it is
 # misplaced (a real setup run: five views of a corner close to the camera at
 # dead-reckoned pan -72..-112, tilt -31..-39 sit in the map near home, 88-96 deg
@@ -288,10 +284,16 @@ class PlaceTarget:
         return d
 
 
-def _warn_distorted(t: PlaceTarget) -> None:
-    if t.pan < DISTORTED_PAN_BELOW_DEG:
-        t.warnings.append(f"pan {t.pan:.0f} deg: the map left of {DISTORTED_PAN_BELOW_DEG:.0f} deg is distorted"
-                          "; the place may not end where it was drawn")
+def _warn_misplaced(t: PlaceTarget, m: KeyframeMap) -> None:
+    """Warn when views taken near the target were misplaced in the map. Dead reckoning
+    says where they were taken; within one image width they overlap the target view, so
+    that part of the map is missing or bent and a drive there can end beside the target."""
+    bad = misplaced_keyframes(m)
+    n = sum(1 for k in m.keyframes if k.id in bad
+            and geo.angular_distance((t.pan, t.tilt), (k.dr_pan, k.dr_tilt)) <= m.hfov())
+    if n:
+        t.warnings.append(f"{n} view{'s' if n > 1 else ''} near pan {t.pan:.0f}, tilt {t.tilt:.0f} deg "
+                          f"{'are' if n > 1 else 'is'} misplaced in the map; the place may not end where it was drawn")
 
 
 def rect_on_image(rect: tuple[float, float, float, float], image_pose: tuple[float, float], image_zoom: float,
@@ -314,7 +316,7 @@ def rect_on_image(rect: tuple[float, float, float, float], image_pose: tuple[flo
     z = zoom if zoom is not None else zoom_for_extent(wd, hd, m.focal_wide_px, W, H, zoom_max)
     t = PlaceTarget(pan, tilt, z, "image", ref_image=image_path, ref_zoom=image_zoom, anchor=((x0 + x1) / 2, (y0 + y1) / 2),
                     extent_deg=(wd, hd), source="rectangle on image")
-    _warn_distorted(t)
+    _warn_misplaced(t, m)
     return t
 
 
@@ -347,7 +349,7 @@ def target_from_pose(m: KeyframeMap, pan: float, tilt: float, zoom: float) -> Pl
     _, kf, (u, v) = best
     t = PlaceTarget(pan, tilt, zoom, "keyframe", ref_keyframe=kf.id, ref_zoom=kf.zoom,
                     anchor=(u / m.width, v / m.height), source="map pose")
-    _warn_distorted(t)
+    _warn_misplaced(t, m)
     return t
 
 
@@ -483,7 +485,7 @@ def rect_on_overview(rect_px: tuple[float, float, float, float], geom: OverviewG
     t = PlaceTarget(pan, tilt, z, "keyframe", ref_keyframe=kid, ref_zoom=kf.zoom,
                     anchor=(min(max(u / m.width, 0.0), 1.0), min(max(v / m.height, 0.0), 1.0)),
                     extent_deg=(wd, hd), source="rectangle on the overview")
-    _warn_distorted(t)
+    _warn_misplaced(t, m)
     return t
 
 

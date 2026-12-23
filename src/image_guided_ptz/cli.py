@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import logging
 import sys
 from typing import Any
 
+from image_guided_ptz import __version__
 from image_guided_ptz.safety import describe_exception, sanitize
 
 
@@ -50,7 +52,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     from image_guided_ptz.config import DATA_DIR
 
-    cfg = SetupConfig(data_dir=Path(args.data_dir), sim=args.sim, max_seconds=args.max_seconds,
+    cfg = SetupConfig(data_dir=Path(args.data_dir).expanduser(), sim=args.sim, max_seconds=args.max_seconds,
                       home_override=args.home, seed=args.seed, argv=list(sys.argv[1:]),
                       home_reference=None if args.sim else DATA_DIR / "home.json", new_home=args.new_home,
                       redo_zoom=args.redo_zoom)
@@ -70,7 +72,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         return 1
     v = result.get("verdict") or {}
     for w in v.get("warnings") or []:
-        print(f"WARNUNG: {w}", file=sys.stderr)
+        print(f"warning: {w}", file=sys.stderr)
     if v.get("result") == "ZOOM_INCOMPLETE":
         return 5
     return 0 if v.get("result") == "PASS" else 2
@@ -83,7 +85,7 @@ def cmd_set_home(args: argparse.Namespace) -> int:
 
     rig = _rig(args, max_pulse_ms=2000)
     try:
-        report = set_home(rig, Path(args.data_dir), tilt_to_stop=args.tilt_to_stop, sim=args.sim)
+        report = set_home(rig, Path(args.data_dir).expanduser(), tilt_to_stop=args.tilt_to_stop, sim=args.sim)
     finally:
         rig.close()
     print(json.dumps(sanitize(report["summary"]), indent=2, default=str))
@@ -107,6 +109,32 @@ def cmd_places(args: argparse.Namespace) -> int:
     return run_places(args)
 
 
+def cmd_paths(args: argparse.Namespace) -> int:
+    from image_guided_ptz import config
+
+    if args.create:
+        config.REPO_ROOT.mkdir(parents=True, exist_ok=True)
+    print(f"folder:  {config.REPO_ROOT}  ({config.HOME_REASON})")
+    for label, path in (("data", config.DATA_DIR), ("reports", config.REPORTS_DIR), ("camera", config.REPO_ROOT / ".env")):
+        print(f"{label + ':':<9}{path}{'' if path.exists() else '  (not there yet)'}")
+    if config.UNUSED_OLD_FOLDER is not None:
+        print(f"old:     {config.UNUSED_OLD_FOLDER}  (files of an earlier version, not used)")
+    print(f"Set {config.HOME_ENV} to use another folder.")
+    return 0
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from image_guided_ptz.config import DATA_DIR
+    from image_guided_ptz.demo import run_demo
+
+    if not args.verbose:
+        logging.getLogger().setLevel(logging.WARNING)
+    data = Path(args.data_dir).expanduser() if args.data_dir else DATA_DIR / "demo"
+    return run_demo(data, port=args.port, once=args.once)
+
+
 def cmd_stage(args: argparse.Namespace) -> int:
     from image_guided_ptz.stages import runner
 
@@ -115,10 +143,21 @@ def cmd_stage(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="image-guided-ptz", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"image-guided-ptz {__version__}")
     parser.add_argument("--sim", action="store_true", help="use the simulated camera")
     parser.add_argument("--source", choices=("snapshot", "rtsp"), default="snapshot")
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("paths", help="show the folder for data, reports and the camera settings (.env)")
+    p.add_argument("--create", action="store_true", help="create the folder if it is not there yet")
+    p.set_defaults(handler=cmd_paths)
+
+    p = sub.add_parser("demo", help="try the web page on a simulated camera (no camera needed)")
+    p.add_argument("--data-dir", default=None, help="folder of the simulated setup (default: demo/ in the data folder)")
+    p.add_argument("--port", type=int, default=8766)
+    p.add_argument("--once", action="store_true", help="create and visit one place, print the result and end")
+    p.set_defaults(handler=cmd_demo)
 
     p = sub.add_parser("bringup", help="stage 1: connect, frames, one pulse per axis/direction")
     p.add_argument("--pulse-ms", type=int, default=300)
@@ -198,6 +237,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from image_guided_ptz.stages.restore import HomeViewError
+
     args = build_parser().parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
@@ -205,8 +246,16 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("interrupted; stop was sent", file=sys.stderr)
         return 130
+    except HomeViewError as exc:
+        print(exc, file=sys.stderr)
+        return 1
     except Exception as exc:  # noqa: BLE001
         print(f"image-guided-ptz: {describe_exception(exc)}", file=sys.stderr)
+        if isinstance(exc, PermissionError) or getattr(exc, "errno", None) == errno.EROFS:
+            from image_guided_ptz import config
+
+            print(f"The data folder in use is {config.REPO_ROOT}; set {config.HOME_ENV} to a folder that can be "
+                  "written.", file=sys.stderr)
         return 1
 
 

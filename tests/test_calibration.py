@@ -8,8 +8,9 @@ from image_guided_ptz.clock import RealClock, VirtualClock
 from image_guided_ptz.drivers.simulated import SimCamera, SimulatedDriver, SimulatedFrameSource
 from image_guided_ptz.motion_model import MotionModel, fit_axis
 from image_guided_ptz.session import Session
-from image_guided_ptz.stages.calibrate import Calibrator, run_calibration
+from image_guided_ptz.stages.calibrate import Calibrator, fit_zoom, run_calibration
 from image_guided_ptz.stages.common import Rig
+from image_guided_ptz.vision.align import FeatureAligner
 
 
 def _rig(small_world, clock=None, **overrides) -> Rig:
@@ -43,6 +44,54 @@ def test_quick_calibration_recovers_simulated_truth(small_world, tmp_path):
     pan, tilt, zoom = rig.sim_camera.true_pose()
     assert abs(pan - p.start_pan) < 0.5 and abs(tilt - p.start_tilt) < 0.5
     assert zoom == pytest.approx(1.8, rel=0.05)
+
+
+def test_the_tele_stop_is_found_although_the_measured_scale_scatters(small_world, tmp_path):
+    """Seen on Linux x86_64: at the tele stop the scale between two frames of the same view
+    scattered by 1-4 %, never twice below 0.4 %. The loop ran through all its pulses and the
+    scatter became the zoom speed (0.026 instead of 0.46 1/s), so every later zoom pulse was
+    far too long and the zoom table stayed empty."""
+    import math
+
+    rig = _rig(small_world, zoom_max=4.0)
+    p = rig.sim_camera.params
+    scatter = [1.0177, 1.0397, 0.9753, 1.0194, 0.9900]  # step sizes of that run
+
+    class ScatteringAligner(FeatureAligner):
+        n = 0
+
+        def align(self, a, b, **kw):
+            r = super().align(a, b, **kw)
+            if r.scale and rig.sim_camera.true_pose()[2] > p.zoom_max - 1e-6 and abs(math.log(r.scale)) < 0.01:
+                self.n += 1
+                r = replace(r, scale=scatter[self.n % len(scatter)])
+            return r
+
+    with Session(rig.driver, rig.frames, name="t", clock=rig.clock, out_dir=tmp_path / "s",
+                 install_signals=False, return_home=False) as s:
+        cal = Calibrator(s, tmp_path)
+        cal.aligner = ScatteringAligner()
+        cal.frame = s.settled_or_new()
+        res = cal.zoom_to_stop(1, 1500, max_pulses=30)
+        assert cal.aligner.n >= 1
+    assert res["reached_stop"] and res["pulses"] <= 12, [c["scale"] for c in res["chain"]]
+    assert math.exp(res["total_ln_scale"]) == pytest.approx(p.zoom_max, rel=0.1)
+    zf, _ = fit_zoom(res["chain"], [], 0.0)
+    assert zf.rate_in == pytest.approx(p.zoom_rate, rel=0.2)
+
+
+def test_a_slowing_zoom_is_not_taken_for_the_tele_stop():
+    """Zoom steps of two real SV3C setups (window s, ln scale): the zoom slows down towards
+    the stop, and its last moving step (13 % of the median speed) must still count."""
+    from image_guided_ptz.stages.calibrate import _tele_stall_ln
+
+    for steps in ([(1.516, 0.4799), (1.519, 0.599), (1.518, 0.6458), (1.519, 0.3131), (1.520, 0.0735)],
+                  [(0.631, 0.167), (1.354, 0.4728), (1.029, 0.41), (0.911, 0.3546), (0.928, 0.3671), (0.916, 0.1865),
+                   (1.529, 0.1575)]):
+        chain = [{"window_s": w, "scale": 2.718281828 ** ln} for w, ln in steps]
+        for k in range(1, len(chain) + 1):
+            assert steps[k - 1][1] > _tele_stall_ln(chain[:k])
+        assert _tele_stall_ln(chain + [{"window_s": 1.525, "scale": 1.0001}]) > 0.0001
 
 
 def test_timing_test_in_real_time(small_world, tmp_path):
@@ -143,3 +192,46 @@ def test_a_lost_return_does_not_undo_zoom_pulses_that_hit_the_wide_stop(small_wo
     assert seen["zoom_max"] < 1.05, seen
     assert rh["ok"], rh
     assert cam.true_pose()[2] < 1.05
+
+
+def _steps(*lns, window=1.5):
+    import math
+
+    return [{"window_s": window, "scale": math.exp(ln)} for ln in lns]
+
+
+def test_the_tele_stop_limit_has_a_ceiling():
+    """One wrong match can fake a very high zoom rate; a tenth of that is still a real step."""
+    from image_guided_ptz.stages.calibrate import TELE_STALL_MAX_LN, _tele_stall_ln
+
+    assert _tele_stall_ln(_steps(2.5, 0.1)) == TELE_STALL_MAX_LN < 0.1
+
+
+def test_the_tele_rule_does_not_end_a_zoom_out(small_world, tmp_path):
+    """Zooming out the wide stop is exact (0.4 %); a slow last stretch still moves."""
+    import math
+
+    rig = _rig(small_world, start_zoom=3.0)
+    scales = [0.6, 0.6, 0.6, 0.97, 0.97, 0.97, 1.0, 1.0]
+
+    class Scripted(FeatureAligner):
+        n = 0
+
+        def align(self, a, b, **kw):
+            r = replace(super().align(a, a, **kw), scale=scales[min(self.n, len(scales) - 1)])
+            self.n += 1
+            return r
+
+    with Session(rig.driver, rig.frames, name="t", clock=rig.clock, out_dir=tmp_path / "s",
+                 install_signals=False, return_home=False) as s:
+        cal = Calibrator(s, tmp_path)
+        cal.aligner = Scripted()
+        cal.frame = s.settled_or_new()
+        res = cal.zoom_to_stop(-1, 1500, max_pulses=30)
+    assert [c["scale"] for c in res["chain"]] == scales
+    assert res["total_ln_scale"] == pytest.approx(sum(math.log(x) for x in scales))
+
+
+def test_steps_at_the_tele_stop_are_no_zoom_speed():
+    chain = _steps(0.5, 0.5) + [{**c, "stalled": True} for c in _steps(0.03, 0.02, 0.04, 0.03)]
+    assert fit_zoom(chain, [], 0.0)[0].rate_in == pytest.approx(0.5 / 1.5, rel=0.05)

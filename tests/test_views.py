@@ -6,7 +6,7 @@ import math
 import pytest
 
 from image_guided_ptz.mapping import KeyframeMap
-from image_guided_ptz.stages.restore import load_views, resolve_view, restore_from_home_file
+from image_guided_ptz.stages.restore import HomeViewError, load_views, resolve_view, restore_from_home_file
 from image_guided_ptz.stages.views import define_view
 
 from test_goto_benchmark import sim_map  # noqa: F401 - module-scoped sim map fixture (seed 5 world)
@@ -25,7 +25,7 @@ def test_flat_home_file_reads_as_day1(tmp_path):
     data = load_views(tmp_path / "home.json")
     assert data["default"] == "day1" and data["views"]["day1"]["start_zoom"] == 7.24
     assert resolve_view(tmp_path / "home.json", None)[0] == "day1"
-    with pytest.raises(SystemExit, match="no view"):
+    with pytest.raises(HomeViewError, match="no view"):
         resolve_view(tmp_path / "home.json", "home")
 
 

@@ -9,6 +9,7 @@ import threading
 
 import pytest
 
+import image_guided_ptz.stages.places as places_mod
 from image_guided_ptz.mapping import KeyframeMap
 from image_guided_ptz.places import PlaceStore, load_patrol_state, load_or_render_overview, rect_on_overview, target_from_pose
 from image_guided_ptz.stages.places import Patrol, PatrolConfig, PlaceRunner, summarize_visits
@@ -180,7 +181,7 @@ def test_an_incomplete_zoom_table_blocks_zoomed_places_only(place_dir):
     cal = place_dir / "calibration.yaml"
     model = MotionModel.load(cal)
     model.notes["zoom_table"] = {"complete": False, "valid_up_to": 2.2, "missing": [3.8],
-                                 "reason": "alle 3 angefahrenen Messpunkte hatten eine unruhige Bildmitte"}
+                                 "reason": "all 3 measuring spots visited had an unsteady image centre"}
     model.save(cal)
     runner = PlaceRunner(place_dir)
     m = runner.m
@@ -192,7 +193,7 @@ def test_an_incomplete_zoom_table_blocks_zoomed_places_only(place_dir):
     wide = PlaceStore(place_dir).get("weite")
     assert zoomed.zoomed and not wide.zoomed
     why = runner.zoom_blocked(zoomed)
-    assert why and "Zoomtabelle unvollständig" in why and "2,2×" in why and "3,8×" in why and "--redo-zoom" in why, why
+    assert why and "Zoom table incomplete" in why and "2.2×" in why and "3.8×" in why and "--redo-zoom" in why, why
     assert runner.zoom_blocked(wide) is None
     before = rig.sim_camera.true_pose()
     res = runner.visit(rig, zoomed)
@@ -224,7 +225,7 @@ def test_a_small_zoom_inside_the_creation_tolerance_is_reported(place_dir):
     rep = runner.create(rig, "Fast weit", target_from_pose(m, kf.pan, kf.tilt, 1.09), dwell_s=0.0)
     place = PlaceStore(place_dir).get("fast-weit")
     assert place.zoom < 1.05 and rep["zoom"]["pulses"] == 0, rep["zoom"]
-    assert "1.09×" in rep["zoom_note"] and "nicht gezoomt" in rep["zoom_note"]
+    assert "1.09×" in rep["zoom_note"] and "not zoomed" in rep["zoom_note"]
     rep2 = runner.create(rig, "Nah", target_from_pose(m, kf.pan, kf.tilt, 1.6), dwell_s=0.0)
     assert PlaceStore(place_dir).get("nah").zoom > 1.4 and "zoom_note" not in rep2
     ctl = PlaceController(place_dir, rig=rig)
@@ -236,16 +237,9 @@ def test_a_small_zoom_inside_the_creation_tolerance_is_reported(place_dir):
 
 
 def _demo_controller(tmp_path):
-    import importlib.util
-    from pathlib import Path
-
+    from image_guided_ptz import demo
     from image_guided_ptz.api import PlaceController
 
-    root = Path(__file__).resolve().parents[1]
-    spec = importlib.util.spec_from_file_location("sim_places_demo", root / "examples" / "sim_places_demo.py")
-    demo = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    spec.loader.exec_module(demo)
     data = tmp_path / "sim_setup"
     demo.build(data)
     return PlaceController(data, rig=demo.sim_rig())
@@ -495,3 +489,156 @@ def test_a_visit_logs_the_inliers_of_every_localization(place_dir, monkeypatch):
         assert d["max_inliers"] >= d["inliers"] and (not d["success"] or d["inliers"] >= 15), d
     chk = next(d for d in logged if d["where"] == "aligned")
     assert {k: v for k, v in chk.items() if k != "where"} == res["loc_check"] and chk["success"] and chk["error_deg"] < 1.0, chk
+
+
+def test_going_home_without_a_usable_home_file_is_a_normal_error(place_dir):
+    """An application that embeds the package must be able to catch this: it used to be
+    SystemExit, which ends a worker thread silently and passes ``except Exception``."""
+    from image_guided_ptz.api import PlaceController
+    from image_guided_ptz.stages.restore import HomeViewError
+
+    rig = _rig()
+    ctl = PlaceController(place_dir, rig=rig)
+    home = place_dir / "home.json"
+    good = json.loads(home.read_text())
+    before = rig.sim_camera.true_pose()
+
+    home.write_text(json.dumps({**good, "default": "terrace"}))
+    with pytest.raises(HomeViewError, match="no view 'terrace'"):
+        ctl.go_home()
+    home.unlink()
+    with pytest.raises(HomeViewError, match="no home definition"):
+        ctl.go_home()
+    assert issubclass(HomeViewError, Exception)
+    assert rig.sim_camera.true_pose() == before  # nothing moved
+    assert not ctl.busy  # the camera is free again
+
+    home.write_text(json.dumps(good))
+    assert ctl.go_home()["ok"]
+
+
+def test_the_command_line_keeps_its_message_and_exit_code_without_a_home(place_dir, capsys):
+    from image_guided_ptz.cli import main
+
+    (place_dir / "home.json").unlink()
+    assert main(["--sim", "places", "--data-dir", str(place_dir), "home"]) == 1
+    err = capsys.readouterr().err
+    assert err.strip() == f"no home definition in {place_dir / 'home.json'}"
+
+
+def test_current_pose_returns_the_documented_fields(place_dir):
+    from image_guided_ptz.api import PlaceController
+
+    ctl = PlaceController(place_dir, rig=_rig())
+    assert ctl.current_pose() == {"last_known": None}
+    assert ctl.go_home()["ok"]
+    pose = ctl.current_pose(measure=True)
+    assert set(pose) == {"last_known", "measured"}
+    assert set(pose["last_known"]) == {"pan", "tilt", "zoom", "utc", "source"}
+    measured = {"success", "pan", "tilt", "zoom", "inliers", "utc", "trusted"}
+    assert measured <= set(pose["measured"])
+    doc = PlaceController.current_pose.__doc__
+    for name in {"last_known", "measured"} | set(pose["last_known"]) | measured:
+        assert f"``{name}``" in doc, name
+
+
+def test_a_visit_that_ends_at_a_wrong_zoom_tries_once_more(place_dir, monkeypatch):
+    """The first zoom step can match nothing: its zoom is then a guess, and the visit ended at
+    6.5x for a place at 4.8x, well centred and missed (demo, motor end stops, macOS)."""
+    runner = PlaceRunner(place_dir)
+    kf = min(runner.m.keyframes, key=lambda k: abs(k.pan) + abs(k.tilt + 8.0))
+    runner.create(_rig(), "Gate", target_from_pose(runner.m, kf.pan, kf.tilt, 3.0))
+    real = places_mod.zoom_closed_loop
+    labels = []
+
+    def first_one_guesses(s, model, ref, target, **kw):
+        labels.append(kw["label"])
+        if len(labels) > 1:
+            return real(s, model, ref, target, **kw)
+        return {**real(s, model, ref, 1.3 * target, **kw), "reached": target, "ln_error": 0.0}
+
+    monkeypatch.setattr(places_mod, "zoom_closed_loop", first_one_guesses)
+    rig = _rig()
+    res = runner.visit(rig, PlaceStore(place_dir).get("gate"))
+    assert res["hit"], res
+    assert labels == ["visit", "visit-again"]
+
+
+@pytest.mark.parametrize("exact_zoom_timing", [True, False])
+def test_a_saved_place_is_where_it_was_asked_for(tmp_path, monkeypatch, exact_zoom_timing):
+    """After a big zoom the match against the wide view can be wrong; centring then drove up to
+    12 deg away, lost the match, and the place was saved there as a success. With and without
+    the simulator's own start delay and coast in the zoom model."""
+    from image_guided_ptz import demo
+    from image_guided_ptz.drivers.simulated import real_like_params
+    from image_guided_ptz.stages.places import PlaceError
+
+    params = real_like_params(seed=1, tilt_limits=(-45.0, 0.0), start_tilt=-8.0)
+    monkeypatch.setattr(demo, "sim_params", lambda: params)
+    demo.build(tmp_path / "data")
+    runner = PlaceRunner(tmp_path / "data")
+    if exact_zoom_timing:
+        runner.model.zoom.dead_time_s = params.start_delay_s - params.coast_s
+        runner.model.zoom.overhead_s = params.rtt_s
+    rig = demo.sim_rig()
+    saved = 0
+    for i, (pan, tilt) in enumerate([(20, -12), (-20, -12), (10, -15), (30, -10), (-30, -15), (0, -10)]):
+        for zoom in (3.0, 5.7):
+            try:
+                rep = runner.create(rig, f"p{i} {zoom}", target_from_pose(runner.m, pan, tilt, zoom))
+            except PlaceError:
+                continue
+            saved += 1
+            p, t, _ = rig.sim_camera.true_pose()
+            assert math.hypot(p - pan, t - tilt) < 2.0, (pan, tilt, zoom, (p, t), rep["recentre"])
+    assert saved >= 8  # the rule must not refuse the good ones
+
+
+@pytest.mark.parametrize("pulses", [0, 2])
+def test_losing_the_spot_while_centring_refuses_the_place_only_if_the_camera_moved(place_dir, monkeypatch, pulses):
+    from image_guided_ptz.stages.places import PlaceError
+
+    runner = PlaceRunner(place_dir)
+    real = places_mod.visual_align
+
+    def lost_at_the_end(s, *a, **kw):
+        if kw.get("label") != "create:recentre":
+            return real(s, *a, **kw)
+        for _ in range(pulses):
+            s.pulse(pan=1, duration_ms=600)
+        return {"status": "lost", "pulses": pulses, "iterations": pulses, "history": []}
+
+    monkeypatch.setattr(places_mod, "visual_align", lost_at_the_end)
+    target = target_from_pose(runner.m, 0.0, -10.0, 3.0)
+    if pulses:
+        with pytest.raises(PlaceError, match="not saved. Try again"):
+            runner.create(_rig(), "Gate", target)
+        assert PlaceStore(place_dir).load() == []
+    else:  # nothing moved: the spot is still where the wide view was centred on it
+        assert runner.create(_rig(), "Gate", target)["place"]["zoom"] > 2.0
+
+
+@pytest.mark.parametrize("zoom, shows_it", [(1.0, True), (3.0, True), (5.0, False)])
+def test_a_spot_beyond_the_end_stop_is_only_saved_if_the_picture_shows_it(tmp_path, monkeypatch, zoom, shows_it):
+    """The wide view shows more than the camera can centre on. 4 deg above the upper tilt stop
+    a spot is still in a 3x picture but not in one at 5x; that place was saved as a success."""
+    from image_guided_ptz import demo
+    from image_guided_ptz.drivers.simulated import real_like_params
+    from image_guided_ptz.stages.places import PlaceError
+
+    params = real_like_params(seed=1, tilt_limits=(-45.0, 0.0), start_tilt=-8.0)
+    monkeypatch.setattr(demo, "sim_params", lambda: params)
+    demo.build(tmp_path / "data")
+    runner = PlaceRunner(tmp_path / "data")
+    rig = demo.sim_rig()
+    before = len(runner.store.load())
+    target = target_from_pose(runner.m, -10.0, 4.0, zoom)
+    if shows_it:
+        runner.create(rig, "High", target)
+        _, tilt, true_zoom = rig.sim_camera.true_pose()
+        half_height = params.hfov_wide_deg / 2 * params.height / params.width / true_zoom
+        assert abs(4.0 - tilt) < half_height  # the saved picture shows the spot
+    else:
+        with pytest.raises(PlaceError, match="cannot turn far enough"):
+            runner.create(rig, "High", target)
+    assert len(runner.store.load()) == before + shows_it
