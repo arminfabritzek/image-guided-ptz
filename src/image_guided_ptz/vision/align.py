@@ -220,6 +220,22 @@ class FeatureAligner:
             if first.distance < self.ratio_threshold * second.distance
         ]
 
+    def _fit(
+        self, ref: Features, cur: Features, points_ref: np.ndarray, points_cur: np.ndarray, threshold: float
+    ) -> tuple[np.ndarray | None, np.ndarray | None, str]:
+        """Transform of the matched points, inlier mask, model. ``ref`` and ``cur`` are not
+        needed here; a stand-in for tests calculates from them (``testing.py``)."""
+        transform, mask = cv2.findHomography(points_ref, points_cur, cv2.RANSAC, threshold)
+        model = "homography"
+        if transform is None or mask is None:
+            affine, mask = cv2.estimateAffinePartial2D(
+                points_ref, points_cur, method=cv2.RANSAC, ransacReprojThreshold=threshold
+            )
+            if affine is not None:
+                transform = np.vstack([affine, [0.0, 0.0, 1.0]])
+                model = "affine"
+        return transform, mask, model
+
     def _align_features(
         self, ref: Features, cur: Features, anchor: tuple[float, float]
     ) -> tuple[AlignmentResult, np.ndarray | None, list[Any]]:
@@ -237,15 +253,7 @@ class FeatureAligner:
         # RANSAC threshold is defined at working resolution; scale to original px
         scale_ref = max(ref.width, ref.height) / min(self.max_dimension, max(ref.width, ref.height))
         threshold = self.ransac_threshold_px * scale_ref
-        transform, mask = cv2.findHomography(points_ref, points_cur, cv2.RANSAC, threshold)
-        model = "homography"
-        if transform is None or mask is None:
-            affine, mask = cv2.estimateAffinePartial2D(
-                points_ref, points_cur, method=cv2.RANSAC, ransacReprojThreshold=threshold
-            )
-            if affine is not None:
-                transform = np.vstack([affine, [0.0, 0.0, 1.0]])
-                model = "affine"
+        transform, mask, model = self._fit(ref, cur, points_ref, points_cur, threshold)
         if transform is None or mask is None:
             return (
                 self._failure(

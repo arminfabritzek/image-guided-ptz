@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from image_guided_ptz import geometry as geo
+from image_guided_ptz import limits
 from image_guided_ptz.drivers.base import MIN_PULSE_MS
 from image_guided_ptz.mapping import KeyframeMap
 from image_guided_ptz.motion_model import MotionModel
@@ -83,7 +84,7 @@ class DriveGain:
         return self.values.get(f"{axis}{'+' if direction > 0 else '-'}", 1.0)
 
     def learn(self, axis: str, direction: int, ratio: float) -> None:
-        if not GAIN_LIMITS[0] <= ratio <= GAIN_LIMITS[1]:
+        if not (limits.over("fast.gain", ratio, GAIN_LIMITS[0]) and limits.under("fast.gain", ratio, GAIN_LIMITS[1])):
             return
         key = f"{axis}{'+' if direction > 0 else '-'}"
         old = self.values.get(key)
@@ -189,9 +190,9 @@ def plan_axis(model: MotionModel, gain: DriveGain, axis: str, delta_deg: float, 
     return steps
 
 
-def _bounded(start: float, end: float, limits: tuple[float, float], share: float) -> float:
-    """The end of a move that stays inside ``limits`` even when it runs ``share`` too far."""
-    low, high = limits
+def _bounded(start: float, end: float, span: tuple[float, float], share: float) -> float:
+    """The end of a move that stays inside ``span`` even when it runs ``share`` too far."""
+    low, high = span
     delta = end - start
     room = (high - start) if delta > 0 else (start - low)
     return start + math.copysign(min(abs(delta), max(0.0, room) / (1.0 + share)), delta)
@@ -219,10 +220,10 @@ def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[floa
     for attempt in range(cfg.max_corrections + 1):
         # pan first: both ends of the way are then inside the map, so is the corner
         steps: list[Step] = []
-        for axis, i, limits in (("pan", 0, pans), ("tilt", 1, tilts)):
+        for axis, i, span in (("pan", 0, pans), ("tilt", 1, tilts)):
             if attempt and abs(aim[i] - pose[i]) <= cfg.aim_deg:
                 continue
-            end = _bounded(pose[i], aim[i], limits, cfg.overrun_share)
+            end = _bounded(pose[i], aim[i], span, cfg.overrun_share)
             steps += plan_axis(model, gain, axis, end - pose[i], last=gain.directions.get(axis), max_pulse_ms=max_pulse)
         if attempt == 0:
             s.log("fast_plan", start=list(start), aim=list(aim), steps=[vars(x) for x in steps])
@@ -231,6 +232,8 @@ def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[floa
         else:
             out["corrections"] = attempt
         expected = pose
+        # the first move of an axis may take up gear slack nobody knows of: no measure of its speed
+        slack_unknown = {x.axis for x in steps} - set(gain.directions)
         for step in steps:
             progress.begin(step)
             gain.directions[step.axis] = step.direction
@@ -249,16 +252,16 @@ def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[floa
             out["reason"], out["pose"] = "not located", None
             break
         found = (float(loc.pan), float(loc.tilt))
-        _learn(gain, steps, pose, found)
+        _learn(gain, [x for x in steps if x.axis not in slack_unknown], pose, found)
         out["moves"].append({"expected": list(expected), "found": list(found), "inliers": loc.inliers})
         pose = found
         progress.correct(found)
         out["pose"], out["zoom"] = list(found), loc.zoom
         out["error_deg"] = geo.angular_distance(found, aim)
-        if out["error_deg"] <= min(cfg.good_enough_deg, cfg.tolerance_deg):
+        if limits.under("fast.good_enough", out["error_deg"], min(cfg.good_enough_deg, cfg.tolerance_deg)):
             break
     if out["pose"] is not None:
-        out["ok"] = out["error_deg"] <= cfg.tolerance_deg
+        out["ok"] = limits.under("fast.arrived", out["error_deg"], cfg.tolerance_deg)
         if not out["ok"]:
             out["reason"] = "off target"
     out["seconds"] = s.clock.now() - t0

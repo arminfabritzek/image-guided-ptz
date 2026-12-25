@@ -63,6 +63,18 @@ def _default_end_stop_model() -> str:
     return m
 
 
+STREAMS = {"picture": 1, "motor": 2}
+
+
+def stream(name: str, params_seed: int) -> np.random.Generator:
+    """The random numbers of the simulator. ``PTZ_TEST_SEED`` chooses another run of chance for
+    all tests at once; 0 (the default) is the one the simulator has always had."""
+    import os
+
+    own, test = params_seed + STREAMS[name], int(os.environ.get("PTZ_TEST_SEED") or 0)
+    return np.random.default_rng([own, test] if test else own)
+
+
 @dataclass(frozen=True)
 class SimParams:
     width: int = 800
@@ -231,7 +243,7 @@ class SimWorld:
         u = np.arange(params.width, dtype=np.float32) - params.width / 2.0 + 0.5
         v = np.arange(params.height, dtype=np.float32) - params.height / 2.0 + 0.5
         self._uu, self._vv = np.meshgrid(u, v)
-        self._rng = np.random.default_rng(params.seed + 1)
+        self._rng = stream("picture", params.seed)
         self._object_tex = None
         if params.swinging_object is not None:
             r = params.swinging_object[2]
@@ -278,6 +290,10 @@ class SimWorld:
             n = self._rng.normal(0, self.params.pixel_noise, size=img.shape).astype(np.float32)
             img = np.clip(img.astype(np.float32) + n, 0, 255).astype(np.uint8)
         return img
+
+    def smear(self, img: np.ndarray, sigma: float) -> np.ndarray:
+        """The picture as a moving or slowly exposing camera shows it (Gaussian, px)."""
+        return cv2.GaussianBlur(img, (0, 0), sigma)
 
 
 # ------------------------------------------------------------------ physics
@@ -351,7 +367,7 @@ class SimCamera:
         self.params = params
         self.clock = clock or VirtualClock()
         self.world = world or SimWorld(params)
-        self._rng = np.random.default_rng(params.seed + 2)
+        self._rng = stream("motor", params.seed)
         # backlash: start with the gear centred. Under the "motor" end-stop model a camera
         # closer than half the slack to a limit is a state no motion can produce (the
         # camera stays half the slack short); such a start is placed where an approach
@@ -642,7 +658,7 @@ class SimulatedFrameSource:
             if since is not None:
                 sigma = p.blur_sigma * math.exp(-(t_img - since) / p.blur_tail_s)
                 if sigma > 0.3:
-                    img = cv2.GaussianBlur(img, (0, 0), sigma)
+                    img = self.camera.world.smear(img, sigma)
         return Frame(img, t_request, t_received, self._seq, self.name)
 
     def close(self) -> None:

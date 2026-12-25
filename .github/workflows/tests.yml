@@ -1,0 +1,120 @@
+name: tests
+
+# The tests of one push, called by ci.yml and release.yml. What each job is
+# for: tests/README.md. Seeds and rates are not measured here: tools/seeds.py, tools/campaign.py.
+on:
+  workflow_call:
+    inputs:
+      machines:
+        description: runner names, as a JSON list
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  OPENBLAS_NUM_THREADS: "1"
+
+jobs:
+  gate:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.machines) }}
+        end_stop: [camera, motor]
+    env:
+      PTZ_SIM_END_STOP: ${{ matrix.end_stop }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]' 'opencv-python-headless==5.1.0.95'  # the tested version (docs/decisions.md)
+      - name: CPU and math libraries
+        run: |
+          grep -m1 -iE 'model name|^CPU part' /proc/cpuinfo || sysctl -n machdep.cpu.brand_string || true
+          python -c "import numpy; numpy.show_config()" | grep -i 'name' | head -2
+      - run: mkdir pulses
+      - name: Decisions (exact stand-in for the pictures)
+        run: pytest -n auto tests/gate --ignore=tests/gate/vision --pulses "pulses/$PTZ_SIM_END_STOP-${{ matrix.os }}"
+      - name: Recorded cases, and small steps on real pictures
+        if: ${{ !cancelled() }}
+        run: pytest -n auto tests/replay tests/gate/vision
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pulses-${{ matrix.os }}-${{ matrix.end_stop }}
+          path: pulses/
+          if-no-files-found: error
+
+  gate-older:
+    # The decisions once more on an imitated older x86 processor; `same` compares them, too.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        end_stop: [camera, motor]
+    env:
+      PTZ_SIM_END_STOP: ${{ matrix.end_stop }}
+      OPENBLAS_CORETYPE: Prescott
+      OPENCV_CPU_DISABLE: AVX2,FMA3,AVX
+      OPENCV_IPP: disabled
+      NPY_DISABLE_CPU_FEATURES: X86_V3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]' 'opencv-python-headless==5.1.0.95'
+      - run: mkdir pulses
+      - run: pytest -n auto tests/gate --ignore=tests/gate/vision --pulses "pulses/$PTZ_SIM_END_STOP-older"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: pulses-older-${{ matrix.end_stop }}
+          path: pulses/
+          if-no-files-found: error
+
+  runs:
+    # Both end-stop models are in the tests themselves.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.machines) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[dev]' 'opencv-python-headless==5.1.0.95'
+      - name: A few complete runs with real picture matching
+        run: pytest -n auto tests/runs tests/test_vision_switch.py
+
+  same:
+    # Red as soon as two machines did not send the camera the same pulses, even if every test
+    # passed: that shows a dependence on the processor long before a test fails.
+    needs: [gate, gate-older]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: pulses-*
+          path: pulses
+          merge-multiple: true
+      - run: python3 tools/compare_pulses.py --all pulses

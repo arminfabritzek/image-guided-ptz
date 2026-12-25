@@ -49,6 +49,7 @@ import numpy as np
 
 from image_guided_ptz import __version__
 from image_guided_ptz import geometry as geo
+from image_guided_ptz import limits
 from image_guided_ptz.config import DATA_DIR, REPORTS_DIR, SOURCE_ROOT, is_source_checkout
 from image_guided_ptz.control import return_tolerance_px, within_return_tolerance
 from image_guided_ptz.drivers.base import Capabilities
@@ -101,6 +102,9 @@ DENSITY_MIN_OVERLAP = 0.15
 # if at all, and only the matched ones are counted: a view that three distant views happened
 # to match as well was refused (real camera: 286 instead of 613, limit 325).
 START_NEIGHBOURS = 3
+# The near-wall check takes more of them: something that moves in front of the start view bends
+# the match with single neighbours (simulator: 3 % of them), and two of three were bent by chance
+START_WALL_NEIGHBOURS = 5
 START_MAX_NONROT = 0.10  # near wall (real setup: a near wall 0.115; home view 0.076, distant views 0.03-0.05)
 START_MAX_OFFSET_FOV = 0.5  # the top-row keyframe used for the check lies within half an image of the start pan
 END_STOP_MARGIN_FOV = 0.5  # candidates at least half an image width away from a pan end stop
@@ -360,15 +364,15 @@ def keyframe_metrics(m: KeyframeMap) -> dict[int, dict[str, Any]]:
                     per[a]["density"].append(dens)
     out: dict[int, dict[str, Any]] = {}
     for kid, d in per.items():
-        near = sorted(d["near"], key=lambda x: -x[0])[:START_NEIGHBOURS]
-        near_dens = [x[1] for x in near if x[1] is not None]
+        near = sorted(d["near"], key=lambda x: -x[0])
+        near_dens = [x[1] for x in near[:START_NEIGHBOURS] if x[1] is not None]
         out[kid] = {
             "edges": len(d["inliers"]),
             "inliers_median": statistics.median(d["inliers"]) if d["inliers"] else 0.0,
             "nonrot_median": statistics.median(d["nonrot"]) if d["nonrot"] else float("inf"),
             "density_median": statistics.median(d["density"]) if d["density"] else None,
             "near_density": statistics.median(near_dens) if near_dens else None,
-            "near_nonrot": statistics.median(x[2] for x in near) if near else float("inf"),
+            "near_nonrot": statistics.median(x[2] for x in near[:START_WALL_NEIGHBOURS]) if near else float("inf"),
         }
     return out
 
@@ -439,16 +443,17 @@ def check_home_view(m: KeyframeMap, pose: tuple[float, float]) -> dict[str, Any]
     dens = c.get("near_density", c.get("density_median"))
     nonrot = c.get("near_nonrot", c.get("nonrot_median", float("inf")))
     ref = map_density(m) if dens is not None else None
-    if c.get("edges", 0) < 2:
+    if not limits.count("setup.start_neighbours", c.get("edges", 0), 2):
         problems.append(f"too few stable features ({c.get('edges', 0)} matched neighbours)")
     elif dens is None or ref is None:
         # no neighbour overlaps enough to read a density: the raw count decides
         if c.get("inliers_median", 0) < START_MIN_INLIERS:
             problems.append(f"too few stable features ({c.get('inliers_median', 0):.0f} median inliers)")
-    elif dens < START_MIN_INLIERS or dens < START_MIN_DENSITY_RATIO * ref:
+    elif (limits.under("setup.start_inliers", dens, START_MIN_INLIERS, strict=True)
+          or limits.under("setup.start_density", dens, START_MIN_DENSITY_RATIO * ref, strict=True)):
         problems.append(f"fewer matching details than usual on this map ({dens:.0f} inliers per full overlap, "
                         f"the map's median is {ref:.0f})")
-    if nonrot > START_MAX_NONROT:
+    if limits.over("setup.start_near_wall", nonrot, START_MAX_NONROT, strict=True):
         problems.append(f"near objects shift against the background (non-rotational error {nonrot:.3f}, "
                         f"limit {START_MAX_NONROT:.2f})")
     return {"keyframe": c["id"], "keyframe_pose": [c["pan"], c["tilt"]], "offset_deg": offset,
@@ -533,7 +538,8 @@ def zoom_spots(m: KeyframeMap, *, home_pose: tuple[float, float], pan_limits: tu
     hf = m.hfov()
     cands = [c for c in score_views(m, pan_limits=pan_limits)
              if c["score"] > 0 and c.get("nonrot_median", float("inf")) <= START_MAX_NONROT
-             and geo.angular_distance((c["pan"], c["tilt"]), home_pose) >= ZOOM_SPOT_MIN_HOME_FOV * hf]
+             and limits.over("setup.zoom_spot_home", geo.angular_distance((c["pan"], c["tilt"]), home_pose),
+                             ZOOM_SPOT_MIN_HOME_FOV * hf)]
     for c in cands:
         c["near_horizon"] = c["tilt"] >= -ZOOM_SPOT_MAX_BELOW_HORIZON_DEG
     cands.sort(key=lambda c: (not c["near_horizon"], -c["score"]))
@@ -548,7 +554,8 @@ def zoom_spots(m: KeyframeMap, *, home_pose: tuple[float, float], pan_limits: tu
     for c in out:
         if c["spot_score"] <= 0 or len(picked) >= n:
             continue
-        if any(geo.angular_distance((c["pan"], c["tilt"]), (p["pan"], p["tilt"])) < hf for p in picked):
+        if any(limits.under("setup.zoom_spots_apart", geo.angular_distance((c["pan"], c["tilt"]), (p["pan"], p["tilt"])),
+                            hf, strict=True) for p in picked):
             continue
         picked.append(c)
     return picked
@@ -610,7 +617,8 @@ def centre_probe(s: Session, pairs: int = ZOOM_PROBE_PAIRS) -> dict[str, Any]:
         resps.append(float(resp))
         prev = cur
     feats = centre_features(prev.image)
-    ok = (max(shifts) <= ZOOM_PROBE_MAX_SHIFT_PX and min(resps) >= ZOOM_PROBE_MIN_RESPONSE
+    ok = (limits.under("setup.zoom_probe_shift", max(shifts), ZOOM_PROBE_MAX_SHIFT_PX)
+          and limits.over("setup.zoom_probe_response", min(resps), ZOOM_PROBE_MIN_RESPONSE)
           and feats >= ZOOM_CENTRE_MIN_FEATURES // 2)
     return {"ok": ok, "max_shift_px": max(shifts), "min_response": min(resps), "centre_features": feats}
 

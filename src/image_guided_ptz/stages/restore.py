@@ -23,6 +23,7 @@ from typing import Any
 
 import cv2
 
+from image_guided_ptz import limits
 from image_guided_ptz.control import AlignConfig, _zoom_by, move_by, visual_align, zoom_to_stop
 from image_guided_ptz.mapping import KeyframeMap
 from image_guided_ptz.motion_model import MotionModel
@@ -81,7 +82,7 @@ def tilt_up_search(s: Session, m: KeyframeMap, model: MotionModel, failed: Any,
         else:
             near = (near[0], near[1] + step)
             loc, tried = stable_localization(s, m, prior=near, where="restore:tilt-up")
-            weak = not loc.success or loc.inliers < NEAR_STRONG_INLIERS
+            weak = not loc.success or not limits.count("localize.strong", loc.inliers, NEAR_STRONG_INLIERS)
             if weak and (loc.success or mv.get("stalled") or i % 2 == 1 or i == TILT_SEARCH_PULSES - 1):
                 loc, tried = stable_localization(s, m, where="restore:tilt-up")
         steps.append({"tilt_deg": step, "stalled": mv.get("stalled"), "frames": tried, "success": loc.success})

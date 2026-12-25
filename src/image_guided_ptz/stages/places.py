@@ -31,9 +31,11 @@ import cv2
 import numpy as np
 
 from image_guided_ptz import geometry as geo
+from image_guided_ptz import limits
 from image_guided_ptz.control import (ZOOM_STEP_TARGET_LN, AlignConfig, last_directions, return_tolerance_px, visual_align, within_return_tolerance,
                                       zoom_match_ok, zoom_to_stop)
 from image_guided_ptz.drivers.base import MIN_PULSE_MS
+from image_guided_ptz.frames.base import Frame
 from image_guided_ptz.mapping import KeyframeMap, localize
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.places import (
@@ -68,6 +70,7 @@ CREATE_ZOOM_OVER_LN = 0.03  # ... but at most 3 % tighter ("not a tighter zoom")
 # with the zoom the closed loop reached; at the map edge a match once returned 0.31x
 # for a camera at 2.93x and the place was saved with that zoom
 CREATE_ZOOM_AGREE_LN = 0.10
+CREATE_ZOOM_LOOKS = 3
 # a match scale this close below 1 is the wide stop measured with noise, not a zoom below it
 WIDE_STOP_NOISE_SCALE = 0.99
 # a place is not saved at a zoom that was not measured in the image: when the final
@@ -75,6 +78,10 @@ WIDE_STOP_NOISE_SCALE = 0.99
 # zoom (|ln|) after its last measured step (open-loop zoom is off by 15-35 % on the SV3C)
 CREATE_MAX_UNMEASURED_LN = 0.25
 ZOOM_MAX_PULSES = 8
+# A zoom pulse cannot zoom the other way: a match that says so by more than the scatter of
+# a scale (ln; the setup's zoom range uses the same) is a false one. In a simulated setup
+# the wide view matched at 1.94x after a zoom-in from 2.65x (true: 3.9x)
+ZOOM_WRONG_WAY_LN = 0.05
 START_AGREES_DEG = 2.0  # a look this close to the expected direction confirms it
 ZOOM_WIDE_BELOW = 1.05  # a place below this zoom is a wide place (no zoom on a visit)
 
@@ -130,6 +137,10 @@ def _session_settle(model: MotionModel) -> float:
     return max(1.0, float(model.notes.get("settle_s", 1.5) or 1.5))
 
 
+def _step_fits(name: str, ratio: float) -> bool:
+    return limits.over(name, ratio, 0.5, strict=True) and limits.under(name, ratio, 2.0, strict=True)
+
+
 def zoom_closed_loop(s: Session, model: MotionModel, wide_ref: np.ndarray, target: float, *, under: float,
                      over: float, max_pulses: int = ZOOM_MAX_PULSES, label: str = "place",
                      max_step_ln: float | None = None) -> dict[str, Any]:
@@ -152,7 +163,7 @@ def zoom_closed_loop(s: Session, model: MotionModel, wide_ref: np.ndarray, targe
     steps: list[dict[str, Any]] = []
     for _ in range(max_pulses):
         err = math.log(z / target)  # > 0: tighter than the target
-        if -under <= err <= over:
+        if limits.over("place.zoom_reached", err, -under) and limits.under("place.zoom_reached", err, over):
             break
         # aim at the middle of the tolerance band (zoom coasts after the stop)
         aim = (over - under) / 2 - err
@@ -171,11 +182,15 @@ def zoom_closed_loop(s: Session, model: MotionModel, wide_ref: np.ndarray, targe
         r = aligner.align(wide_ref, frame.image)
         how = "wide"
         z_new: float | None = None
-        if zoom_match_ok(r) and 0.5 < r.scale / (z * math.exp(predicted)) < 2.0:
+        # after a guess (step or start) the zoom before is not known: nothing to compare with
+        guessed = steps[-1]["how"] == "model" if steps else not plausible
+        if (zoom_match_ok(r) and _step_fits("place.step_wide", r.scale / (z * math.exp(predicted)))
+                and (guessed or limits.over("place.step_wide_way", direction * math.log(r.scale / z), -ZOOM_WRONG_WAY_LN))):
             z_new = float(r.scale)
         else:
             rc = aligner.align(prev.image, frame.image)
-            if zoom_match_ok(rc) and 0.5 < rc.scale / math.exp(predicted) < 2.0:
+            if (zoom_match_ok(rc) and _step_fits("place.step_chain", rc.scale / math.exp(predicted))
+                    and limits.over("place.step_chain_way", direction * math.log(rc.scale), -ZOOM_WRONG_WAY_LN)):
                 z_new, how = z * float(rc.scale), "chain"
             else:
                 z_new, how = z * math.exp(predicted), "model"
@@ -202,6 +217,38 @@ def zoom_closed_loop(s: Session, model: MotionModel, wide_ref: np.ndarray, targe
             "pulses": len(steps), "steps": steps, "unmeasured_ln": unmeasured}
 
 
+def final_zoom(s: Session, wide_ref: np.ndarray, reached: float) -> tuple[Frame, dict[str, Any]]:
+    """The zoom of a new place, measured once more: the frame to save and what the looks say.
+
+    A look at ``reached`` is a measurement ("measured"). At high zoom most looks match nothing
+    and a few match wrongly, so one that does not fit is no measurement, and the camera looks
+    again. Two that do not fit but agree with each other speak against ``reached``
+    ("disagrees")."""
+    others: list[float] = []
+    looks: list[float | None] = []
+    out: dict[str, Any] = {"reached": reached, "measured": None, "disagrees": None, "looks": looks}
+    first: Frame | None = None
+    for _ in range(CREATE_ZOOM_LOOKS):
+        frame = s.settled_frame()
+        first = first or frame
+        r = s.aligner.align(wide_ref, frame.image)
+        looks.append(float(r.scale) if zoom_match_ok(r) else None)
+        if looks[-1] is None:
+            continue
+        # two frames at the wide stop: the match scale is 1 up to noise (seen: 0.99996);
+        # the place is the wide stop, never below it
+        scale = 1.0 if WIDE_STOP_NOISE_SCALE <= looks[-1] < 1.0 else looks[-1]
+        if scale >= 1.0 and limits.under("place.final_zoom", abs(math.log(scale / reached)), CREATE_ZOOM_AGREE_LN):
+            out["measured"] = scale
+            return frame, out
+        if any(limits.under("place.looks_agree", abs(math.log(scale / o)), CREATE_ZOOM_AGREE_LN) for o in others):
+            out["disagrees"] = scale
+            return frame, out
+        others.append(scale)
+    assert first is not None
+    return first, out
+
+
 def final_check(aligner: Any, ref: np.ndarray, frame: np.ndarray, focal_px: float) -> dict[str, Any]:
     """Residual of a visit: where the reference centre sits in the frame."""
     h, w = frame.shape[:2]
@@ -213,8 +260,10 @@ def final_check(aligner: Any, ref: np.ndarray, frame: np.ndarray, focal_px: floa
         return out
     e = math.hypot(fr.pixel_dx, fr.pixel_dy)
     ln_s = abs(math.log(max(fr.scale or 1.0, 1e-6)))
-    in_frame = abs(fr.pixel_dx) <= IN_FRAME_FRAC * w and abs(fr.pixel_dy) <= IN_FRAME_FRAC * h
-    aligned = in_frame and e / w <= ALIGNED_MAX_FOV and ln_s <= ALIGNED_MAX_LN_SCALE
+    in_frame = (limits.under("visit.in_frame", abs(fr.pixel_dx), IN_FRAME_FRAC * w)
+                and limits.under("visit.in_frame", abs(fr.pixel_dy), IN_FRAME_FRAC * h))
+    aligned = (in_frame and limits.under("visit.centred", e / w, ALIGNED_MAX_FOV)
+               and limits.under("visit.zoom", ln_s, ALIGNED_MAX_LN_SCALE))
     out.update(in_frame=in_frame, aligned=aligned, hit=in_frame and aligned, residual_px=e, residual_fov=e / w,
                residual_deg=math.degrees(math.atan(e / focal_px)), ln_scale=ln_s)
     return out
@@ -283,7 +332,7 @@ class PlaceRunner:
         # the wide map, and three frames on the whole map took 45 s on a small computer
         loc, _ = stable_localization(s, self.m, prior=near, where="start")
         # a weak match near the hint may be a similar-looking spot: the hint can be wrong
-        weak = near is not None and loc.success and loc.inliers < NEAR_STRONG_INLIERS
+        weak = near is not None and loc.success and not limits.count("localize.strong", loc.inliers, NEAR_STRONG_INLIERS)
         if weak and (loc.zoom or 1.0) <= WIDE_MAX_ZOOM:
             loc, _ = stable_localization(s, self.m, where="start")
             weak = False
@@ -406,7 +455,7 @@ class PlaceRunner:
                 # the zoom axis is not exactly the image centre: re-centre on the spot
                 cres = visual_align(s, wide.image, self.model, focal_px=self.m.focal_wide_px * zr["reached"],
                                     tilt_deg=pose[1], cfg=AlignConfig(deadband_px=3.0, max_iterations=6, match_zoom=False),
-                                    label="create:recentre")
+                                    label="create:recentre", known_scale=zr["reached"])
                 report["recentre"] = {k: v for k, v in cres.items() if k != "history"}
                 if cres["status"] == "lost" and cres["pulses"] > 0:
                     # it drove on a match that then proved wrong (simulator: up to 12 deg away).
@@ -414,25 +463,18 @@ class PlaceRunner:
                     # still stands where the wide view was centred on the spot
                     raise PlaceError("the drawn spot was lost while centring on it after the zoom, and the camera "
                                      "had moved; place not saved. Try again, or choose less zoom")
-                ref = s.settled_frame()
-                r = s.aligner.align(wide.image, ref.image)
                 reached = float(zr["reached"])
-                zoom = reached
-                if zoom_match_ok(r):
-                    measured = float(r.scale)
-                    report["zoom_check"] = {"measured": measured, "reached": reached}
-                    if WIDE_STOP_NOISE_SCALE <= measured < 1.0:
-                        # two frames at the wide stop: the match scale is 1 up to noise (seen:
-                        # 0.99996); the place is the wide stop, never below it
-                        measured = 1.0
-                    if measured < 1.0 or abs(math.log(measured / reached)) > CREATE_ZOOM_AGREE_LN:
-                        raise PlaceError(f"zoom check failed: the zoomed reference matches the wide view at "
-                                         f"{measured:.2f}x, but the camera reached {reached:.2f}x; place not saved")
-                    zoom = measured
-                elif zr.get("unmeasured_ln", 0.0) > CREATE_MAX_UNMEASURED_LN:
+                ref, check = final_zoom(s, wide.image, reached)
+                report["zoom_check"] = check
+                if check["disagrees"] is not None:
+                    raise PlaceError(f"zoom check failed: the zoomed reference matches the wide view at "
+                                     f"{check['disagrees']:.2f}x, but the camera reached {reached:.2f}x; place not saved")
+                zoom = reached if check["measured"] is None else check["measured"]
+                if check["measured"] is None and limits.over(
+                        "place.unmeasured", zr.get("unmeasured_ln", 0.0), CREATE_MAX_UNMEASURED_LN, strict=True):
                     raise PlaceError(f"the zoom could not be measured in the image ({zr['unmeasured_ln']:.2f} "
                                      f"ln of the zoom are open loop, not measured against the wide view, "
-                                     f"and the final check found no match); place not saved")
+                                     f"and the final check found no match that fits); place not saved")
             ctx["finished"] = True
         report["seconds"] = rig.clock.now() - t0
         note = zoom_rounding_note(target.zoom, zoom)
@@ -801,7 +843,7 @@ class PlaceRunner:
             loc = None
             if near is not None:
                 loc = localize(self.m, aligner, frame.image, prior=near, enough_inliers=NEAR_STRONG_INLIERS)
-            if loc is None or not (near_only or (loc.success and loc.inliers >= NEAR_STRONG_INLIERS)):
+            if loc is None or not (near_only or (loc.success and limits.count("localize.strong", loc.inliers, NEAR_STRONG_INLIERS))):
                 loc = localize(self.m, aligner, frame.image)
             meas = loc.to_dict()
             meas["utc"] = utc_now()
@@ -995,7 +1037,7 @@ class Patrol:
         if not seen["trusted"] or (seen["zoom"] or 1.0) > WIDE_MAX_ZOOM:
             return None
         off = math.hypot((seen["pan"] - expected[0]) * math.cos(math.radians(expected[1])), seen["tilt"] - expected[1])
-        return expected if off <= START_AGREES_DEG else None
+        return expected if limits.under("visit.start_agrees", off, START_AGREES_DEG) else None
 
     def _home(self) -> dict[str, Any]:
         self._set_status(state="going_home")
@@ -1140,7 +1182,12 @@ class Patrol:
         if self.hold is not None:
             self.hold.end()
         if go_home and self.position != "home":
-            run["homes"].append(self._home())
+            try:
+                run["homes"].append(self._home())
+            except SafetyAbort as exc:  # e.g. night has fallen: the camera stays, the run is still reported
+                self.position = "unknown"
+                run["homes"].append({"ok": False, "error": f"safety: {exc}"})
+                reason = f"{reason}; not home: {exc}"
         run["reason"] = reason
         run["finished_utc"] = utc_now()
         run["seconds"] = self.rig.clock.now() - self.clock0

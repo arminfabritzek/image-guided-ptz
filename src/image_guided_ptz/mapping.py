@@ -167,6 +167,10 @@ def optimize_poses(m: KeyframeMap, fixed: int = 0, iterations: int = 4) -> dict[
             if rel is None:
                 continue
             e["rel"] = [rel[0], rel[1]]
+            # a camera that turns (almost) all the way round matches its first against its last
+            # view: the short way there is one full turn less than the pans on the map say
+            turns = 360.0 * round((x[j, 0] - x[i, 0] - rel[0]) / 360.0)
+            rel = (rel[0] + turns, rel[1])
             for c in range(2):
                 row = np.zeros(2 * n)
                 row[2 * j + c] = 1.0
@@ -191,6 +195,7 @@ def optimize_poses(m: KeyframeMap, fixed: int = 0, iterations: int = 4) -> dict[
             continue
         i, j = e["i"], e["j"]
         r = (x[j] - x[i]) - np.asarray(e["rel"])
+        r[0] = geo.wrap_deg(r[0])
         e["residual_deg"] = [float(r[0]), float(r[1])]
         residuals.append(float(np.hypot(*r)))
     before = np.array([[k.pan, k.tilt] for k in m.keyframes])
