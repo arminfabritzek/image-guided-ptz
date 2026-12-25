@@ -27,6 +27,7 @@ from typing import Any, Callable
 
 import numpy as np
 
+from image_guided_ptz import limits
 from image_guided_ptz.control import _zoom_by, return_home, zoom_match_ok, zoom_to_stop
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.session import Session
@@ -131,7 +132,9 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
     short, then one long pulse per direction. The take-up includes the gear slack;
     the others are clean same-direction steps. ``long_repeats`` rounds give that many
     long pulses per direction without travelling further than one round; long pulses
-    of a direction that disagree with their median are left out (``long_spread``). Each axis gets ``valid``:
+    of a direction that disagree with their median are left out (``long_spread``), and
+    ``long_confirmed`` says whether there were two to compare. Short pulses less than half or more
+    than twice their median are left out too. Each axis gets ``valid``:
     false (with ``invalid``, the reason) after an end stop, a direction without motion,
     or fewer than ``ZOOM_LEVEL_MIN_LONG`` matched long pulses in a direction.
     A line through the clean steps (two durations) separates speed (slope) from
@@ -152,7 +155,9 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
         half_px = (model.width if axis == "pan" else model.height) / 2.0
         fov = 2.0 * math.degrees(math.atan(half_px / f_z))
         while (long_ms // 2 >= LONG_PULSE_MIN_MS
-               and max(model.fit_for(axis, dd, zoom=zoom).angle(long_ms) for dd in (1, -1)) > LONG_MAX_FOV_FRACTION * fov):
+               and limits.over("zoom_level.long_pulse",
+                               max(model.fit_for(axis, dd, zoom=zoom).angle(long_ms) for dd in (1, -1)),
+                               LONG_MAX_FOV_FRACTION * fov, strict=True)):
             long_ms //= 2
         # rounds: each round goes one way and back, so the camera never travels further
         # from the measuring pose than with one long pulse per direction (the geometry the
@@ -185,13 +190,13 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
                 engaged = False
                 for _ in range(4):  # until the image visibly moves in direction d: gears engaged
                     signed = step(takeup_ms, "takeup")
-                    if signed is not None and signed > TAKEUP_MOVED_PX:
+                    if signed is not None and limits.over("zoom_level.takeup", signed, TAKEUP_MOVED_PX, strict=True):
                         # a move alone does not prove the gears engaged: pressed into a stop, the
                         # camera springs back on a reversal before the slack starts (a real setup run:
                         # tilt-up into the stop, then down: the take-up moved, the next 80 ms pulse
                         # 0.148 deg instead of ~0.45). One short pulse must move as well.
                         check = step(short_ms, "takeup_check")
-                        if check is not None and check > STILL_PX:
+                        if check is not None and limits.over("zoom_level.engaged", check, STILL_PX, strict=True):
                             engaged = True
                             break
                 if not engaged:
@@ -224,7 +229,8 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
                     deg = math.degrees(math.atan(px / f_z))
                     row.update(px=px, deg=deg, window_s=float(rec.effective_window_s or ms / 1000.0))
                     expected = model.fit_for(axis, d, zoom=zoom).angle(ms)
-                    if expected > 0.05 and deg < SMALL_MOVE_FRACTION * expected:
+                    if expected > 0.05 and limits.under("zoom_level.small_move", deg, SMALL_MOVE_FRACTION * expected,
+                                                        strict=True):
                         # an end stop, or an axis slower than the guess / the last of the gear
                         # slack. A real setup run: tilt at 1.83x moved 0.148 deg per
                         # 80 ms against 0.593 expected (limit 0.148) and lost its row. The guess
@@ -245,7 +251,8 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
                             deg2 = math.degrees(math.atan(px2 / f_z))
                             crow.update(px=px2, deg=deg2, window_s=float(rec2.effective_window_s or short_ms / 1000.0))
                             ref = deg * min(1.0, short_ms / ms)
-                            still = px2 < STILL_PX or deg2 < STILL_FRACTION * ref
+                            still = (limits.under("zoom_level.repeat_still", px2, STILL_PX, strict=True)
+                                     or limits.under("zoom_level.repeat_moved", deg2, STILL_FRACTION * ref, strict=True))
                         if still:
                             # end stop (image stops shifting): back off both pulses, do not keep driving into it
                             row["end_stop"] = crow["end_stop"] = True
@@ -257,7 +264,8 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
                         # it moves: the repeat is a clean same-direction step. A same-length
                         # suspect that moved clearly less than its repeat ran partly in the slack
                         crow["kind"] = "clean"
-                        if ms == short_ms and deg < STILL_FRACTION * crow["deg"]:
+                        if ms == short_ms and limits.under("zoom_level.in_slack", deg, STILL_FRACTION * crow["deg"],
+                                                           strict=True):
                             row["excluded"] = "moved less than half of its repeat: partly in the gear slack"
                 if rnd == 0:
                     # the first clean short pulse against the second, independent of the guess:
@@ -265,7 +273,8 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
                     shorts = [r for r in rows if r["direction"] == d and r.get("kind") == "clean"
                               and r["duration_ms"] == short_ms and r.get("deg") is not None
                               and not r.get("excluded") and not r.get("end_stop")]
-                    if len(shorts) >= 2 and shorts[0]["deg"] < STILL_FRACTION * shorts[1]["deg"]:
+                    if len(shorts) >= 2 and limits.under("zoom_level.in_slack", shorts[0]["deg"],
+                                                         STILL_FRACTION * shorts[1]["deg"], strict=True):
                         shorts[0]["excluded"] = "moved less than half of the next short pulse: partly in the gear slack"
                 if stopped:
                     break
@@ -287,12 +296,23 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
                 med = float(np.median([r["deg"] for r in group]))
                 for r in group:
                     dev = abs(r["deg"] - med) / med if med > 0 else math.inf
-                    if dev > LONG_AGREE_FRACTION:
+                    if limits.over("zoom_level.long_agree", dev, LONG_AGREE_FRACTION, strict=True):
                         r["excluded"] = f"long pulse {dev:.0%} off the median of its direction ({med:.3f} deg)"
                 vals = [r["deg"] for r in group]
                 sp = (max(vals) - min(vals)) / med if med > 0 else None
                 worst = sp if worst is None or (sp is not None and sp > worst) else worst
             spread[f"{dd:+d}"] = worst
+        # the short pulses as well, over both directions (two each): one wrong match among them
+        # tilts the line through short and long pulses (simulator: 1.7 instead of 3.25 deg/s).
+        # On a real camera they were 0.75 to 1.12 of their median
+        shorts = [r for r in rows if r.get("kind") == "clean" and r["duration_ms"] == short_ms
+                  and r.get("deg") is not None and not r.get("end_stop")]
+        if len(shorts) >= 3:
+            med = float(np.median([r["deg"] for r in shorts]))
+            for r in shorts:
+                if (limits.under("zoom_level.short_agree", r["deg"], STILL_FRACTION * med, strict=True)
+                        or limits.over("zoom_level.short_agree", r["deg"], med / STILL_FRACTION, strict=True)):
+                    r.setdefault("excluded", f"short pulse of {r['deg']:.3f} deg, the median is {med:.3f}")
         clean = [r for r in rows if r.get("kind") == "clean" and r.get("deg") is not None
                  and not r.get("end_stop") and not r.get("excluded")]
         fit = _line_fit([r["window_s"] for r in clean], [r["deg"] for r in clean])
@@ -331,6 +351,8 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
             "valid": invalid is None,
             "invalid": invalid,
             "long_spread": spread,
+            # one long pulse per direction has none to be compared with: a wrong match goes unnoticed
+            "long_confirmed": all(v is not None for v in spread.values()),
             "long_ms": long_ms,
             "recentre": recentre,
             "model_factor": model.speed_factor(zoom, axis),
@@ -371,7 +393,7 @@ def distinct_zooms(zooms: list[float], lo: float = ZOOM_FINE_RANGE[0], hi: float
     """The zooms in [lo, hi] at least ``ZOOM_LEVEL_MIN_GAP_LN`` apart (greedy, ascending)."""
     out: list[float] = []
     for z in sorted(z for z in zooms if lo <= z <= hi):
-        if not out or math.log(z / out[-1]) >= ZOOM_LEVEL_MIN_GAP_LN:
+        if not out or limits.over("zoom_level.distinct", math.log(z / out[-1]), ZOOM_LEVEL_MIN_GAP_LN):
             out.append(z)
     return out
 
@@ -536,7 +558,8 @@ def measure_zoom_speeds(session: Session, model: MotionModel, *, levels: tuple[f
         return True
 
     def bunched(z: float) -> float | None:
-        return next((m for m in (r[0] for r in rows["pan"]) if abs(math.log(z / m)) < ZOOM_LEVEL_MIN_GAP_LN), None)
+        return next((m for m in (r[0] for r in rows["pan"]) if limits.under("zoom_level.bunched", abs(math.log(z / m)),
+                                                                         ZOOM_LEVEL_MIN_GAP_LN, strict=True)), None)
 
     def widest_gap() -> tuple[float, float]:
         lo, hi = ZOOM_FINE_RANGE
@@ -619,7 +642,7 @@ def measure_zoom_speeds(session: Session, model: MotionModel, *, levels: tuple[f
             fill_gain = 1.0
             for k in range(ZOOM_FILL_TRIES):
                 have = distinct_zooms([r[0] for r in rows["pan"]])
-                if len(have) >= ZOOM_FINE_MIN_DISTINCT:
+                if limits.count("zoom_level.enough", len(have), ZOOM_FINE_MIN_DISTINCT):
                     break
                 if before_level is not None and before_level(target):
                     # out of time: the last fine level counts again after the pause (it will
@@ -647,7 +670,7 @@ def measure_zoom_speeds(session: Session, model: MotionModel, *, levels: tuple[f
             if paused:
                 break
             have = distinct_zooms([r[0] for r in rows["pan"]])
-            fine.update(distinct=have, ok=len(have) >= ZOOM_FINE_MIN_DISTINCT)
+            fine.update(distinct=have, ok=limits.count("zoom_level.enough", len(have), ZOOM_FINE_MIN_DISTINCT))
             if not fine["ok"]:
                 # the fine range does not resolve the step: the last fine level does not count
                 done.remove(target)
@@ -729,6 +752,8 @@ def run_zoomcheck(
         **{f"{axis}_model_factor": (sp.get(axis) or {}).get("model_factor") for axis in ("pan", "tilt")},
         **{f"{axis}_intercept_deg": (sp.get(axis) or {}).get("intercept_deg_at_zoom") for axis in ("pan", "tilt")},
         **{f"{axis}_step_{durations[0]}ms_deg": (sp.get(axis) or {}).get(f"step_{durations[0]}ms_deg") for axis in ("pan", "tilt")},
+        # one round: nothing here checks the long pulses, so look at the factors before you use them
+        "long_pulses_confirmed": bool(sp) and all((sp.get(a) or {}).get("long_confirmed") for a in ("pan", "tilt")),
         "return_home_ok": report["return_home"].get("ok"),
         "error": report.get("error"),
     }

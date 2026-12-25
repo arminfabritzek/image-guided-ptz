@@ -20,21 +20,19 @@ concurrency:
 jobs:
   test:
     if: github.repository == 'arminfabritzek/image-guided-ptz'
+    uses: ./.github/workflows/tests.yml
+    with:
+      machines: '["ubuntu-24.04-arm", "ubuntu-latest"]'
+
+  campaign:
+    # Runs nothing: docs/campaign must hold the table of exactly this src/, with nothing that blocks.
+    if: github.repository == 'arminfabritzek/image-guided-ptz'
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        end_stop: [camera, motor]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: pip install -e '.[dev]' 'opencv-python-headless==5.1.0.95'  # the tested version (docs/decisions.md)
-      - env:
-          PTZ_SIM_END_STOP: ${{ matrix.end_stop }}
-        run: pytest
+      - run: python3 tools/campaign.py check
 
   build:
     if: github.repository == 'arminfabritzek/image-guided-ptz'
@@ -60,12 +58,20 @@ jobs:
           pip install build twine
           python -m build
           twine check --strict dist/*
-      - name: Install the wheel and visit a simulated place
+      - name: Install the wheel
         run: |
           python -m venv "$RUNNER_TEMP/clean"
           "$RUNNER_TEMP/clean/bin/pip" install dist/*.whl
+      - name: Visit a simulated place three times
+        # Real picture matching, so a hit is a rate (2 to 5 of 100 visits miss) and is judged by the
+        # campaign, not here. Always three runs, each with its own fixed chance: one hit is enough. A miss
+        # or a refusal counts as honest when it is reported as one. A crash (also one that the package
+        # reports as a miss), or "hit" beside the place, fails at once. OpenCV is what pip gives a new user today, not the pinned version of the tests.
+        run: |
+          cp tools/demo_visits.py tools/campaign.py "$RUNNER_TEMP"
           cd "$RUNNER_TEMP"
-          clean/bin/image-guided-ptz demo --once
+          clean/bin/image-guided-ptz --version
+          clean/bin/python -I demo_visits.py
       - run: sha256sum dist/*
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
@@ -74,7 +80,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [test, build]
+    needs: [test, campaign, build]
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     environment:

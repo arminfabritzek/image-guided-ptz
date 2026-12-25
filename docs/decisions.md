@@ -92,41 +92,34 @@ the noise generator is reset to its seed. A test now sees the same noise
 whether it runs alone or inside the whole suite, on a quiet or a busy machine.
 No threshold, assertion or simulator parameter changed.
 
-## CI: required tests on macOS arm64, Linux for information
+## Tests: the same verdict on every computer
 
-With the same Python, OpenCV and NumPy versions the simulator suites pass on
-macOS arm64 but not on Linux. Two separate effects:
+The suite looked at drawn pictures with real matching. The last digits of its numbers differ between
+processors and math libraries, and hundreds of decisions in one run lay within 0.1 % of a limit. So the
+same commit passed on macOS and failed on Linux, and on GitHub it depended on which machine was free.
+Nothing was wrong with those machines: a rate was tested as if it had to hold every time. The noise was
+fixed as well, so the tests had been green for one kind of chance; with other seeds up to 14 more failed.
 
-1. A marginal zoom step. The first zoom-out in some scenarios changes the zoom
-   by about 2x in one pulse. On arm64 (macOS and Linux) the two images align
-   only with the retry capture (quality 0.62); on x86_64 they do not align at
-   all. The unchanged test-bench code gives the same numbers, so this is not
-   from the migration.
-2. Rounding differences between platforms. On Linux arm64, on the same
-   hardware as the Mac (a Linux VM), a simulated setup builds a map with 55
-   instead of 56 keyframes and the home stage fails. The result is identical
-   in repeated Linux runs, with one or several BLAS threads: it is
-   deterministic per platform, not random. The likely source is the math
-   libraries (NumPy uses Apple Accelerate on macOS and OpenBLAS on Linux;
-   the C library differs too); the exact first difference was not traced.
-   The simulator pipeline turns such last-digit differences into different
-   decisions (one keyframe more or less). On x86_64 CI the set of failing
-   setup tests changed between runs on different CPU models, which fits
-   CPU-specific code paths in these libraries.
+Since 0.3.0 there are three layers (`tests/README.md`):
+- **The gate:** every decision of the package on an exact stand-in for the picture functions; the picture functions themselves in small steps with wide tolerance; faults that happened, replayed
+  from their recorded matches. On GitHub two kinds of processor, and an imitated older one, must also send
+  the camera exactly the same pulses.
+- **A few complete easy runs** with real matching. They ask only what must always hold.
+- **The campaign** counts how often it works, before a release and not on GitHub.
 
-So the required test jobs run on `macos-latest` (arm64), the platform the
-suites are verified on, in their own workflow (`tests-macos.yml`, the README
-badge). A `tests-linux` job in `ci.yml` runs the same suites on Linux arm64
-and x86_64 with `continue-on-error` and prints the CPU and the BLAS library.
-It runs only when started by hand (`workflow_dispatch`): on every push it showed
-a red mark for the known Linux failures, which said nothing new. The privacy
-job in `ci.yml` still runs on every push and pull request.
-The macOS job runs automatically on pushes and pull requests to `main` only in
-the public repository (`github.repository` is checked); in a private copy or a
-fork it runs only when started by hand (`workflow_dispatch`), because macOS
-minutes count tenfold for private repositories. The README states both limits; the roadmap has the zoom-step fix, which needs
-a real-camera test. Since 0.3.0 the Linux jobs are required too and start like the macOS job
-("0.3.0: the tele stop").
+What the gate cannot show: whether real matching got worse. Only the campaign sees that, and only a real
+camera sees what the simulator does not draw. The rules for changes are in `AGENTS.md`.
+
+`ci.yml` decides about a push: Linux arm64, Linux x86_64 and the imitated older x86_64, compared with each
+other. `macos.yml` runs the same tests on macOS arm64 and one Linux x86_64 machine and compares those two. It
+has no badge: GitHub often has no Mac free (the first trial: one of three Mac jobs got no runner in 15
+minutes), which says nothing about the package but would show red. The last job then says "No runner, nothing proven". Both
+start by themselves only in the public repository; elsewhere by hand, because machine minutes cost there.
+
+No single run with real matching decides in a workflow, except the few easy ones in `tests/runs/`, whose seed
+is fixed and which ask only what must always hold. The release visits the demo place three times
+(`tools/demo_visits.py`): an honest miss or refusal is allowed, one hit is enough, "hit" beside the place or a
+crash stops it. How often the demo hits is judged by the campaign.
 
 ## After v0.1: return tolerance follows the smallest step
 
@@ -375,7 +368,7 @@ Changed, and why:
 
 ### Tests
 
-`tests/test_follow.py`, all on the simulator with the virtual clock: a moving box is
+`tests/gate/test_follow.py`, all on the simulator with the virtual clock: a moving box is
 centred; the camera zooms towards the target size and its zoom estimate matches the
 simulated camera; a centred box with detector jitter sends no pulse; after the target is
 gone nothing is sent and following ends one timeout later; a target below the lowest
@@ -617,7 +610,7 @@ Now:
   (it followed a target down, or a move ended at a plain view).
 - Costs one or two extra frame captures per return.
 
-Tests (`tests/test_restore_search.py`; red on the old code, green now, both end-stop
+Tests (`tests/gate/test_restore_search.py`; red on the old code, green now, both end-stop
 models): the camera starts below the map's upper row on a plain area (the simulator's
 blurred region) where the old return gives up; with the search it tilts up twice and
 reaches home within 1 deg (at the first step three frames localized with 24-29 inliers
@@ -655,12 +648,12 @@ Now, everywhere a localization sets off a move:
   its error; the home path still has its tilt search).
 Costs one or two frame captures per localization.
 
-Tests (`tests/test_goto_confirm.py`): the first localization after a long move claims
+Tests (`tests/gate/test_goto_confirm.py`): the first localization after a long move claims
 the camera is 100 deg short; on the old code the goto drives into the simulator's end
 stop (red), now the next two frames outvote it and the goto ends on the target (green).
 A 40 deg move with legs capped at half an image width goes in parts, each with two
 agreeing frames; frames that do not agree at the start end the goto before any pulse.
-`tests/test_restore_search.py` now patches `localize` in `goto` (where the check lives),
+`tests/gate/test_restore_search.py` now patches `localize` in `goto` (where the check lives),
 same expectations.
 
 Two knock-on changes. The extra frame a confirmation reads shifts the simulator's
@@ -840,7 +833,7 @@ The direction can be wrong (somebody moved the camera), and a similar-looking sp
   above its map tilted past it and stayed lost.
 - A wrong direction at the widest zoom costs one zoom-out (about 7 s) before the whole map is searched.
 
-Tests: `tests/test_wide_start.py`.
+Tests: `tests/gate/test_wide_start.py`.
 
 ## 0.3.0: a visit at a wrong zoom tries once more
 
@@ -895,12 +888,221 @@ pulled the median down to 286 (limit 325). Neighbours that do not match are not 
 matches made the view look worse. On an older map of the same place only one distant view had matched, and
 the same view passed.
 
-The density and the near-wall check now use the three matched neighbours with the largest overlap. The
+The density check now uses the three matched neighbours with the largest overlap, the near-wall check the
+closest five (see "0.3.0: something moves in front of the start view"). The
 limits, the map's median, the anchors and the zoom spots are unchanged. On four recorded maps all four start
 views pass (before: three), and four views with very few matches are still refused. In 48 simulated setups
 no bad view was newly accepted: with a grey sector 3 of 24 pass (before: 5), without one 23 of 24 (before:
 24). The one refused there reads 0.58, just below the limit of 0.6. `set-home` uses such a view all the same,
 and the message says so. Test: `test_weak_matches_from_far_neighbours_do_not_spoil_the_start_view`.
+
+## 0.3.0: something moves in front of the start view
+
+An object that swings in front of the start view bends the match with single neighbours, because some of its
+points lie within the tolerance of the match. In the simulator 21 of 644 matches near such an object read 0.14
+to 0.18 (limit 0.10), without the object 1 of 585. With the median of three neighbours, two bent matches were
+enough to refuse the view as a near wall: 5 of 669 views near the object. With five it was 1. The limit is
+unchanged. On
+recorded maps of a real camera five neighbours refuse slightly more views than three (19 instead of 16 in the
+top row), and all four start views still pass.
+Test: `test_something_moving_in_front_of_the_start_view_is_no_near_wall`.
+
+## 0.3.0: a map all the way round
+
+A camera with about 300 deg of pan or more sees the same scene in its first and its last view. When these two
+matched, the map took the short way between them, for example -59 deg instead of 301, and the fit of all
+views squeezed the whole map by up to 59 deg. The setup still ended as a success. Whether the two views match
+depends on image noise. The match now counts with the full turn that the pans on the map imply.
+Test: `test_a_match_of_the_first_and_the_last_view_all_the_way_round_keeps_the_map`.
+
+## 0.3.0: centring after the zoom only on a match that fits the zoom
+
+The zoom loop has just measured the zoom when a new place is centred again. The match used for it could still
+be a wrong one: 8 to 10 pairs, rotated by 60 to 110 deg, at 0.2x to 0.9x instead of 4.8x. The camera drove up
+to 14 deg on it. A match that is rotated by more than 10 deg, or whose scale differs from the measured zoom by
+more than 0.25 (ln), now counts as lost before any pulse. "Lost" without a pulse was allowed before. The final
+zoom check is unchanged and can still refuse a well centred place when it gets a wrong match itself.
+Test: `test_centring_after_the_zoom_does_not_steer_on_a_wrong_match`.
+
+## 0.3.0: gear slack at the start of a session
+
+A session does not know in which direction the gears were pressed last. When its first pulse on an axis took up
+the slack, the picture hardly moved and this counted as an end stop. In a map chunk that was the lower tilt
+stop: all rows below were left out, and the map had 9 views instead of 32. Then only one view is left for the
+zoom table, just beyond the required distance from the home view, or none. The first pulse on an axis alone
+no longer proves an end stop; the missing part is driven again and that pulse decides. At a real stop the camera
+therefore pushes once more than before. Test:
+`test_the_first_pulse_of_a_session_in_the_gear_slack_is_no_end_stop`.
+
+## 0.3.0: endless pan only after more than one full turn
+
+The range stage called the pan endless as soon as the first view matched again after 300 deg. A chance match
+with 8 to 9 pairs did that, and so did a true match: a camera with 350 deg between its stops sees its first view
+from the other end. The other stop was then never measured. Now the sweep goes on until the camera has done what
+one with stops cannot: two looks at the first view (25 pairs or more, as for two views of the map) give the same
+full turn within 2 deg, and the picture is 10 deg past the first view, so 370 deg were turned.
+
+When the first view is never matched again, only the odometry is left. Its scale is the calibrated focal length.
+Ten measurements of the pan range of one real camera were 212.6 to 220.8 deg (3.8 % apart), its focal lengths up
+to 3.6 % apart. A limit 3 % above 360 deg would therefore be too close for a camera with 355 deg between its stops.
+It is 8 %, 389 deg, still below the travel cap of 400. The first view gives the scale itself, so the usual case
+needs no such margin.
+
+The cap counts what the picture shows. It also counted the calculated way, and the real camera turned only 0.87 to
+0.98 of that: an endless camera would have ended at about 350 deg with "unknown". By calculation 25 % more are
+allowed now. A camera with stops more than 370 deg apart is still called endless.
+
+In 112 simulated runs (16 worlds; drawn pictures) the old rule called all 64 cameras with 340 to 355 deg between
+their stops endless, and 48 of them did not get home. Now all 64 have both stops and the 48 endless ones are found.
+Test: `tests/gate/test_range_endless.py`.
+
+## 0.3.0: the last look at a new place, up to three times
+
+At about 5x most looks at a new place match nothing in the wide view, and a few match wrongly. One wrong match in
+the final zoom check refused a well placed spot. Now up to three settled pictures are compared:
+
+- A look that fits the reached zoom (ln 0.10, as before) is the measurement, and its picture is saved.
+- One that does not fit counts as no match and the camera looks again.
+- Two that do not fit but agree with each other (ln 0.10) speak against the reached zoom: refused.
+- No measurement at all: saved only when the zoom was measured on the way (`unmeasured_ln`, limit unchanged).
+
+"Two of three looks agree" alone was not enough: in 1 of 117 places the same wrong match came twice. 1200 places
+created in the simulator before and after (four sets, three worlds, macOS and Linux, same picture noise): refused 29,
+now 8; right 1162, now 1183; saved at a wrong zoom 9 and 9, the same ones. In those nine no
+look matched. The zoom loop itself had taken a wrong match with the wide view, for example 3.5x and then 2.9x while
+zooming in: it accepts any scale between half and twice the expected one. The next section repairs a part of that.
+Tests: `tests/gate/test_final_zoom.py`, `test_the_zoom_check_refuses_a_scale_that_disagrees_with_the_reached_zoom`.
+
+## 0.3.0: a zoom match against the direction of the pulse is no measurement
+
+A pulse cannot zoom the other way. A match that says so by more than ln 0.05, the scatter of a scale, no longer
+counts in the zoom loop. The frame before measures the step then, or the model. After a guess the zoom before is not
+known, so the match with the wide view is not held against it. 480 places created before and after (two simulated
+worlds, Linux, same picture noise): saved at a wrong zoom 6, now 3; refused 5 and 5; right 469, now 472.
+Test: `test_the_zoom_loop_ignores_a_match_that_zooms_the_other_way`.
+
+Open: the other three. Their wrong step has the right direction. In two it is only ln 0.14 and 0.17 off the
+calculated one, and true steps are up to 0.19 off (99 of 100), so no limit separates them. In the third, zooming
+out, it is 0.55 off. A narrower band than half to twice would catch that one, but how far true steps of real
+cameras scatter has to be measured first: without a picture their zoom is 15 to 35 % off.
+
+## 0.3.0: a weak match never proves an end stop in the range stage
+
+The range stage took any match as the way moved. One wrong match with 9 pairs that stood still read as an end stop,
+49 or 38 deg instead of 60, reported as measured. A step now needs 25 pairs, as a pair of map views does.
+Weaker matches are not all wrong: 2 of 668 steps of a real camera were true with 9 and 16 pairs, both just before
+the stop, which would probably have been lost without them. So a weaker match counts when it puts the camera within
+half a step of where the pulse should have taken it. A stop takes more than that away, so it cannot be one.
+Where every match is weak the ends are reported as "blind" and endless pan as "unknown", after a few pulses.
+Test: `tests/gate/test_range_steps.py`.
+
+## 0.3.0: short pulses at zoom are compared with each other
+
+The speed at zoom is the slope of a line through short and long pulses. Long ones had to agree within their
+direction, short ones not: one wrong match gave 1.7 instead of 3.25 deg/s, marked valid. A short pulse of less than
+half or more than twice the median of all short ones of the axis is now left out. On a real camera they were 0.75 to
+1.12 of the median (32 pulses). A wrong one inside that band stays and moves the speed by up to about 11 %, on top of the 6 % that pan reads low at tilt -20.
+Open for 0.4.0: a pulse is measured without its direction, so a match that says "the other way" counts as a move forward.
+Test: `tests/gate/test_zoom_short_pulses.py`.
+
+Open for 0.4.0, found with seeds 0 to 99; each is reported honestly or corrected by a later picture:
+- while the zoom speed is measured, the camera drifts from level to level (seed 58: from 2.5 to 1.1 deg below the
+  upper stop), so the margin of 3 deg to a stop is used up. The level then fails and the next spot measures it;
+- a single zoom spot 2 deg above the lower stop ends in "zoom incomplete" (seed 78): the map's range stops above
+  the real stop, so the setup does not know how near it is;
+- a first pulse that starts in the gear slack and is longer than about twice the slack is never suspect. The move
+  is then believed to be longer by up to the whole slack (3 deg in the simulator: 6 of 9 deg went, 9 believed),
+  until the next picture is found on the map. The picture already shows the shorter way, but `move_by` does not
+  use it.
+
+Open: the `zoomcheck` command makes one long pulse per direction and cannot notice a wrong match on it (1.06 instead
+of 0.36 in the simulator). `long_confirmed` says so per axis. With `update_calibration` the result is still
+written, also when it is not `valid`. The setup measures three rounds and is not affected.
+
+## 0.3.0: what a move teaches the fast drive when gear slack is in it
+
+The fast drive learns how far the camera goes compared with its calibration, and keeps that in a file. A move that
+starts with gear slack falls short by up to 3 deg. Measured with the campaign case `drives`, seeds 0 to 99, one
+end-stop model, and a camera 30 % slower than its calibration (how often both fast drives arrive):
+- the shortfall is taken for slowness: 86. But a camera that is right was then taken for 13 % slow;
+- a first move teaches nothing: 67, because the second move is planned as wrong as the first;
+- the measured slack is the limit (now): a shortfall that it explains teaches nothing, only the rest counts: 85. That
+  is not more often than the first version; the gain is that a right camera is no longer taught wrong.
+A camera 30 % slower lies exactly on the limit of what is believed (0.7), so chance decides there.
+
+A second reviewer found the same fault by another way: the fast drive knew only its own moves. After a careful way
+home it had the last direction wrong, planned without the slack, fell 3 deg short and kept a factor of 0.70 for a
+camera exactly like its calibration. Now the directions of careful drives, corrections and following are noted,
+and the slack counts as possible after each of them, after a start, and when `expect_pose` or a start more than 2 deg
+from the last known direction says that somebody else moved the camera. Without a measured slack only a move with
+engaged gears teaches.
+Tests: `tests/gate/test_fast_drive.py`, `test_the_first_move_...` to `test_gears_count_as_engaged_...`.
+
+Open for 0.4.0, found in the same review; the picture at the end corrects each of them:
+- in the simulator a new command ends the coasting of the axis before. A pan move with a tilt move right behind it
+  is 1.2 deg short, and 13 deg teach a factor of 0.91. To be looked at on a real camera first;
+- somebody turning the camera back by less than 2 deg is not noticed, and its slack can still be taken for slowness;
+- the factor is applied after the slack is taken off, so a reversal of a slow camera falls up to 0.9 deg short;
+- a way home that fails before the camera is located does not report its directions.
+
+## 0.3.0: following measures a large zoom step too
+
+After a zoom pulse the follower takes the zoom from the picture, but only for a scale between 0.5 and 2.
+A pulse of 1 s can more than double the picture. The measured value was then thrown away and the
+calculated zoom kept: 2.16 instead of 2.80 in one run. Now the scale must lie between half and twice of
+what the pulse should do, in the right direction. Found by a gate test at seed 63.
+
+## Open: small faults the new tests found
+
+Each but the last has a test marked as a known failure (`xfail`, strict: it turns red as soon as the fault is gone).
+None of them ends in "arrived" at a wrong place.
+- `geometry.pose_after_rotation` takes the roll from a sine alone. It comes out too small when the camera
+  looks down (at -40 deg about a quarter), and a match turned by 178 deg reads as 2 deg. The limit of 8 deg
+  was found with these numbers. On four recorded maps of a real camera the exact roll would have refused
+  good matches at tilts from -24 to -43 deg, some with more than 800 inliers. So the repair needs a new
+  limit and a measurement first.
+- Aligning to a picture at least twice as wide as the camera's own loses every match.
+- The range stage ends with `NotSettled` where a few columns of scenery stand beside a plain wall: too much
+  for "plain", too little to measure a shift on. Seen on the stand-in in a window of about 0.5 deg, not with
+  real pictures; it has no test. Taking such a view for blind would let the stage go on, but also when
+  wind or somebody else moves the camera, and then it must end.
+
+## Open: a whole map can lie a few degrees beside the true direction
+
+Found by the campaign (`drives`, seed 77). The map of six views lay 3.6 deg beside the directions of the
+simulator, all views by about the same amount. In 150 simulated maps of this kind the worst view was more than
+1 deg off in 28 and more than 2 deg in 5, at most 4.1. The version before builds the same maps. Drives and places
+follow the map and end where it shows them, so a click on the map is not affected. Wrong are the numbers for pan
+and tilt, and what is calculated from them near an end stop. To be looked at for 0.4.0: which of the first
+moves of the map session loses these degrees.
+
+## Open: a map can have a break that nobody is told about
+
+Found on a real camera on 26 December 2026, in a map made two days before. Every drive across one zone about
+15 deg wide ended its first move about 8 deg off in tilt (unless it ended at the upper end stop) and up to 18 deg
+short in pan. Drives on either side of it did not. The map itself shows the cause: two neighbouring views there
+match with 193 points, but the map holds them 9.9 deg apart from what the picture says, another pair 19.8 deg. The
+pairs were rejected ("disagrees with the localized poses") and nothing more came of it.
+Drives still arrive, because the picture at the end corrects them: 28 of 28 clicks that day, 27 of them checked on
+the pictures against the whole map, 0.0 to 2.8 deg from the clicked spot. They need one correction more.
+The break also teaches the fast drive: moves across it look 27 % slow, the others 19 % (medians). The factor
+went up and down between 0.74 and 0.97. Giving short moves less weight was tried on the recorded moves of three days:
+the mean error of the long ones falls from 7.7 to about 7.1 %. That does not repair the cause, so the rule stays.
+For 0.4.0: name such a break when the map is made, and measure those views again or solve the map with the
+rejected pairs in it.
+
+## Open: tilt speed at 4x is uncertain on a camera that does not slow down at zoom
+
+Found by a gate test at one seed in ten, and first taken for a fault of the test; a second reviewer showed that it
+is real. The setup shortens the long pulse until the picture shifts by less than 40 % of its height. Near 4x, for a
+camera as fast as at the widest view, 80 and 200 ms are left. With 8 % scatter the speed from these two is wrong
+by up to 47 % (200 seeds), and the fixed part of a pulse is wrong the other way. Pulses of the measured lengths are
+still right within 15 %, 400 ms within 20 %, 800 ms within 30 %. Corrections use such lengths: a reversal takes up the
+gear slack first. With a bad table a zoomed view needs 4 to 6 corrections instead of 2 to 3 and ends up to 22 px off;
+a visit allows 24. All 7 tables tried still ended aligned. Up to 2.6x, and in pan, the speed is right within 24 %.
+The SV3C slows down at zoom and should be less affected; that was not measured.
+For 0.4.0: a longer pulse split into parts with a look between, or a speed held near that of the level below.
+`test_zoom_speed.py` keeps the fault as a known failure.
 
 ## Open: a half-covered start view is not always recognised
 

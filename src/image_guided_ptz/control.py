@@ -21,6 +21,7 @@ from typing import Any
 import numpy as np
 
 from image_guided_ptz import geometry as geo
+from image_guided_ptz import limits
 from image_guided_ptz.drivers.base import MIN_PULSE_MS
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.session import SafetyAbort, Session
@@ -33,6 +34,11 @@ MIN_PLAUSIBLE_ZOOM = 0.5
 # of two frames of one zoom step that rotates them by more than this is a false match
 # (OpenCV 5: 13 inliers at 64 deg and scale 1.43 for a 2.67x step at a map edge)
 ZOOM_MAX_ROTATION_DEG = 10.0
+
+
+# A match against a view of known zoom may differ from it by at most this much (|ln|): true
+# matches at 4.8x differed by up to 0.07, and the zoom loop may hold 0.25 of unmeasured zoom
+KNOWN_SCALE_TOL_LN = 0.25
 
 
 def zoom_match_ok(r: Any) -> bool:
@@ -125,7 +131,8 @@ def within_return_tolerance(final_check: dict[str, Any], tolerance: dict[str, fl
     """A final check (success, dx, dy) within the per-axis tolerance of :func:`return_tolerance_px`."""
     dx, dy = final_check.get("dx"), final_check.get("dy")
     return bool(final_check.get("success") and dx is not None and dy is not None
-                and abs(dx) <= tolerance["pan"] and abs(dy) <= tolerance["tilt"])
+                and limits.under("home.residual", abs(dx), tolerance["pan"])
+                and limits.under("home.residual", abs(dy), tolerance["tilt"]))
 
 
 def visual_align(
@@ -138,8 +145,12 @@ def visual_align(
     tilt_deg: float | None = None,
     cfg: AlignConfig | None = None,
     label: str = "align",
+    known_scale: float | None = None,
 ) -> dict[str, Any]:
-    """Iterate: match -> pulse until the reference anchor sits in the image centre."""
+    """Iterate: match -> pulse until the reference anchor sits in the image centre.
+
+    ``known_scale``: the scale a true match has, when the zoom between the reference and the
+    camera was just measured. A match that contradicts it, or is rotated, counts as lost."""
     cfg = cfg or AlignConfig()
     t0 = time.monotonic()
     tilt_est = model.tilt_offset_deg if tilt_deg is None else tilt_deg
@@ -189,6 +200,12 @@ def visual_align(
             lost_reason = f"match implies zoom {zoom_est * r.scale:.3g} (below {MIN_PLAUSIBLE_ZOOM}): degenerate match"
             status = "lost"
             break
+        if known_scale is not None and not (zoom_match_ok(r)
+                                            and limits.under("align.known_scale", abs(math.log(r.scale / known_scale)),
+                                                             KNOWN_SCALE_TOL_LN)):
+            lost_reason = f"match at scale {r.scale:.3g}, rotated {r.rotation_deg or 0.0:.0f} deg; expected {known_scale:.3g}: wrong match"
+            status = "lost"
+            break
         if prev is not None and pending:
             obs = {}
             for axis, direction, predicted, step_quantum, kind in pending:
@@ -197,10 +214,11 @@ def visual_align(
                 # a same-direction pulse (no backlash in play) that did not move the image:
                 # the axis sits at its end stop. A big pulse says so at once; a small one
                 # could be onset jitter, so it takes two in a row.
-                if kind == "same" and predicted >= max(6.0, 0.75 * step_quantum):
-                    if observed < cfg.stall_fraction * predicted:
+                if kind == "same" and limits.over("align.stall_expected", predicted, max(6.0, 0.75 * step_quantum)):
+                    if limits.under("align.stall_moved", observed, cfg.stall_fraction * predicted, strict=True):
                         stalls[axis] += 1
-                        if stalls[axis] >= 2 or predicted >= 2.0 * step_quantum:
+                        if (limits.count("align.stall_twice", stalls[axis], 2)
+                                or limits.over("align.stall_at_once", predicted, 2.0 * step_quantum)):
                             at_stop[axis] = direction
                             obs[axis]["end_stop"] = True
                             session.log("end_stop_suspected", axis=axis, direction=direction, observed_px=observed,
@@ -223,12 +241,13 @@ def visual_align(
             zoom_now = r.scale
         err = math.hypot(r.pixel_dx, r.pixel_dy)
         ln_s = math.log(max(r.scale, 1e-6))
-        zoom_ok = (not cfg.match_zoom) or zoom_accepted or abs(ln_s) <= cfg.zoom_tolerance
-        if not zoom_ok and zoom_iters >= 5:
+        zoom_ok = (not cfg.match_zoom) or zoom_accepted or limits.under("align.zoom", abs(ln_s), cfg.zoom_tolerance)
+        if not zoom_ok and limits.count("align.zoom_tries", zoom_iters, 5):
             # zoom pulses coast: below some step size the zoom cannot be matched better
             zoom_ok = zoom_accepted = True
             entry["zoom_accepted_ln"] = ln_s
-        if abs(r.pixel_dx) <= cfg.deadband_px and abs(r.pixel_dy) <= cfg.deadband_px and zoom_ok:
+        if (limits.under("align.centred", abs(r.pixel_dx), cfg.deadband_px)
+                and limits.under("align.centred", abs(r.pixel_dy), cfg.deadband_px) and zoom_ok):
             status = "aligned"
             break
         if (cfg.accept_return_after is not None and iteration >= cfg.accept_return_after and zoom_ok
@@ -240,7 +259,7 @@ def visual_align(
             break
         if not zoom_ok:
             pass  # zoom iterations do not count towards stagnation
-        elif err < best_err * 0.9:
+        elif limits.under("align.progress", err, best_err * 0.9, strict=True):
             best_err = err
             stagnant = 0
         elif not history[-2:-1] or not history[-2].get("backoff"):
@@ -285,14 +304,15 @@ def visual_align(
             min_ms = max(MIN_PULSE_MS, fit.min_effective_ms)
             min_px = fit.angle(min_ms) * px_per_deg
             move_dir = direction
-            if same and min_px > 2.0 * need_px and backoffs[axis] >= cfg.max_backoffs:
+            too_long = same and limits.over("align.shortest_pulse", min_px, 2.0 * need_px, strict=True)
+            if too_long and backoffs[axis] >= cfg.max_backoffs:
                 # backed off and re-approached twice without getting closer (real SV3C: a
                 # target a few px beyond the tilt stop) - accept the residual
                 quantized.append(axis)
                 entry[f"{axis}_quantum_px"] = min_px
                 entry[f"{axis}_backoff_limit"] = True
                 continue
-            if same and min_px > 2.0 * need_px:
+            if too_long:
                 # even the shortest same-direction pulse would overshoot by more than
                 # the current error: back off (reversal), re-approach next iteration
                 backoffs[axis] += 1
@@ -546,7 +566,7 @@ def zoom_to_stop(session: Session, direction: int, *, chunk_ms: int = 1500, max_
             # mid zoom-out gets the zoom (a step without a measured scale: unknown again)
             session.zoom_estimate = session.zoom_estimate * scale if scale else None
         pulse_ms = _next_zoom_pulse_ms(scale, rec.effective_window_s or pulse_ms / 1000.0, chunk_ms, pulse_ms)
-        if scale is not None and abs(math.log(scale)) < 0.004:
+        if scale is not None and limits.under("zoom_stop.still", abs(math.log(scale)), 0.004, strict=True):
             stalled += 1
             if stalled >= 2:
                 break
@@ -592,6 +612,7 @@ def move_by(
     between. With ``detect_stall`` every chunk is checked visually: if the image
     moved less than ``stall_fraction`` of the prediction the axis is at an end
     stop; the move on that axis is stopped and a short reverse pulse backs off.
+    The first pulse of a session on an axis alone does not show an end stop.
     ``tilt_deg`` (elevation during the pan part) scales the expected pan image
     shift by cos(tilt): looking steeply down, a pan moves the image less and
     would otherwise look like an end stop.
@@ -610,11 +631,12 @@ def move_by(
         remaining = abs(delta)
         while remaining > 1e-3:
             rev = last[axis] is not None and last[axis] != d
+            first = last[axis] is None
             fit = model.fit_for(axis, d, reversal=rev, zoom=zoom)
             min_ms = max(MIN_PULSE_MS, fit.min_effective_ms)
             dur = fit.duration_ms(remaining)
             if dur < min_ms:
-                if remaining < 0.6 * fit.angle(min_ms):
+                if limits.under("drive.shortest_pulse", remaining, 0.6 * fit.angle(min_ms), strict=True):
                     break
                 dur = min_ms
             dur = int(round(min(max_pulse, dur)))
@@ -633,7 +655,15 @@ def move_by(
                     if axis == "pan" and tilt_deg is not None:
                         predicted_px *= max(0.1, math.cos(math.radians(tilt_deg)))
                     chunk["predicted_px"] = predicted_px
-                    if predicted_px >= 20 and observed_px < stall_fraction * predicted_px and not rev:
+                    suspect = (limits.over("drive.end_stop_expected", predicted_px, 20)
+                               and limits.under("drive.end_stop", observed_px, stall_fraction * predicted_px, strict=True)
+                               and not rev)
+                    if suspect and first:
+                        # the last direction before this session is unknown: the pulse may have run
+                        # in the gear slack. What is missing is driven again, and that decides
+                        chunk["maybe_slack"] = True
+                        step *= max(0.0, observed_px / predicted_px)
+                    elif suspect:
                         stalled[axis] = d
                         session.log("end_stop_suspected", axis=axis, direction=d, observed_px=observed_px, predicted_px=predicted_px)
                         back = model.fit_for(axis, -d, reversal=True, zoom=zoom)

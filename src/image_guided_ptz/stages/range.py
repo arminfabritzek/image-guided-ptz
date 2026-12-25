@@ -11,8 +11,10 @@ homography, tilt-aware) is chained. Dead reckoning is recorded alongside.
   same number of pulses to the last matched view and reports the limit as
   ">= X deg, blind beyond". The external-motion guard is off only while blind
   (it cannot see either) and back on with the next match.
-* Endless pan: the sweep stops when its first frame matches again after more
-  than 300 deg, or when chained odometry passes 360 deg, or at ``cap_deg``.
+* Endless pan: only what a camera with stops cannot do, more than one full turn
+  (:func:`_wrapped`). Seeing the first view again is not enough: a camera with
+  350 deg between its stops sees it from the other end. ``cap_deg`` reached
+  before that: "cap", and endless stays "unknown".
 
 Pan is measured on the top row only (just below the upper tilt stop): there the
 image shift per degree of pan is largest and closest to the calibration.
@@ -31,6 +33,7 @@ from typing import Any
 import numpy as np
 
 from image_guided_ptz import geometry as geo
+from image_guided_ptz import limits
 from image_guided_ptz.control import return_home, zoom_to_stop
 from image_guided_ptz.drivers.base import MIN_PULSE_MS
 from image_guided_ptz.frames.base import Frame
@@ -40,6 +43,13 @@ from image_guided_ptz.session import Session
 from image_guided_ptz.stages.common import Rig, report_dir, utc_now, write_json
 
 IDX = {"pan": 0, "tilt": 1}
+# A step of the odometry is measured by this many agreeing points (as a pair of map views).
+# Wrong matches have 8 to 15, and one that stands still reads as an end stop. But two of 668
+# steps of a real camera were true with 9 and 16 points, so a weak match still counts when it
+# puts the camera where the pulse should have: off by at most this share of the step. That is
+# less than an end stop takes away, so a weak match never proves one.
+MIN_STEP_INLIERS = 25
+WEAK_STEP_MAX_OFF = 0.5
 
 
 @dataclass
@@ -79,17 +89,20 @@ class Tracker:
         self.dr_pose = (self.dr_pose[0] + delta[0], self.dr_pose[1] + delta[1])
         row: dict[str, Any] = {"axis": axis, "dir": d, "ms": ms, "kind": "reversal" if rev else "same",
                                "predicted_deg": predicted, "matched": False}
-        rel = None
-        reason = ""
+        rel, new, reason = None, before, ""
         for back, ref in enumerate(reversed(self.history)):
             r = self.s.aligner.align(ref.frame.image, cur.image)
             if r.success and r.homography is not None:
                 rel = relative_from_homography(np.asarray(r.homography), ref.pose, self.K, self.K)
             if rel is not None:
-                break
+                new = (ref.pose[0] + rel[0], ref.pose[1] + rel[1])
+                off = math.hypot(new[0] - before[0] - delta[0], new[1] - before[1] - delta[1])
+                if (limits.count("range.step_points", r.inliers or 0, MIN_STEP_INLIERS)
+                        or limits.under("range.weak_step", off, WEAK_STEP_MAX_OFF * predicted)):
+                    break
+                rel, reason = None, reason or f"only {int(r.inliers or 0)} points agree, {off:.1f} deg off the expected pose"
             reason = reason or r.reason
         if rel is not None:
-            new = (ref.pose[0] + rel[0], ref.pose[1] + rel[1])
             row.update(matched=True, pose=[new[0], new[1]], inliers=int(r.inliers or 0), matched_back=back,
                        observed_deg=d * (new[IDX[axis]] - before[IDX[axis]]), clean=prev_matched and back == 0)
             self.known = _Known(cur, new)
@@ -105,6 +118,45 @@ class Tracker:
         return row
 
 
+WRAP_LOOK_AFTER_DEG = 300.0  # from here on the first view can come into the picture again
+# a full turn as the odometry counts it. Its scale is the calibrated focal length: ten pan
+# ranges of one real camera were 212.6 to 220.8 deg, its focal lengths up to 3.6 % apart
+WRAP_SCALE_TOL = 0.08
+WRAP_MIN_INLIERS = 25  # as a pair of map views; wrong matches have 8 to 15
+WRAP_AGREE_DEG = 2.0  # two looks at the first view give the same full turn
+WRAP_BEYOND_DEG = 10.0  # past the first view, in the picture: 370 deg turned, no end stop
+# never seen again (no texture, another light): the odometry alone, its error included
+WRAP_TRAVEL_DEG = 360.0 * (1 + WRAP_SCALE_TOL)
+# a real camera turned 0.87 to 0.98 of what its model predicts: the cap counts what the picture
+# shows, and by the model only this much more (else an endless camera ended at 350 deg)
+CAP_OVER_MODEL = 1.25
+
+
+def _look_at_first(tr: Tracker, axis: str, d: int, first: _Known, travel: float) -> dict[str, float] | None:
+    """The first view in the current picture: how far the camera is past it, and how long a
+    full turn is on the odometry by that. None: no match, or one that cannot be true."""
+    r = tr.s.aligner.align(first.frame.image, tr.known.frame.image)
+    if not r.success or r.homography is None or not limits.count("range.first_view", r.inliers or 0, WRAP_MIN_INLIERS):
+        return None
+    rel = relative_from_homography(np.asarray(r.homography), first.pose, tr.K, tr.K)
+    if rel is None:
+        return None
+    past = d * rel[IDX[axis]]
+    turn = travel - past
+    if limits.over("range.full_turn", abs(turn - 360.0), 360.0 * WRAP_SCALE_TOL, strict=True):
+        return None
+    return {"past_first_deg": past, "full_turn_deg": turn, "inliers": int(r.inliers or 0)}
+
+
+def _wrapped(looks: list[dict[str, float]], travel: float) -> str | None:
+    """How it is known that the camera has turned more than once around, or None."""
+    if looks and limits.over("range.past_first", looks[-1]["past_first_deg"], WRAP_BEYOND_DEG) and any(
+            limits.under("range.looks_agree", abs(k["full_turn_deg"] - looks[-1]["full_turn_deg"]), WRAP_AGREE_DEG)
+            for k in looks[:-1]):
+        return "first view passed"
+    return "travel" if limits.over("range.travel", travel, WRAP_TRAVEL_DEG, strict=True) else None
+
+
 def sweep(tr: Tracker, axis: str, d: int, *, ms: int, max_pulses: int, cap_deg: float, blind_limit: int = 2,
           stall_fraction: float = 0.4, backoff_ms: int = 600, blind_probe_ms: int = 600, wrap_check: bool = False,
           deadline: float | None = None, m: KeyframeMap | None = None) -> dict[str, Any]:
@@ -114,7 +166,8 @@ def sweep(tr: Tracker, axis: str, d: int, *, ms: int, max_pulses: int, cap_deg: 
     probes are short (``blind_probe_ms``): at most one full and a few short
     pulses can push into an unseen stop."""
     start = tr.pose
-    first = tr.known.frame if tr.matched_last else None
+    first = tr.known if tr.matched_last else None
+    looks: list[dict[str, float]] = []
     rows: list[dict[str, Any]] = []
     out: dict[str, Any] = {"axis": axis, "direction": d, "start_deg": start[IDX[axis]], "end": "pulses"}
     blind = 0
@@ -124,7 +177,8 @@ def sweep(tr: Tracker, axis: str, d: int, *, ms: int, max_pulses: int, cap_deg: 
         if deadline is not None and tr.s.clock.now() > deadline:
             out["end"] = "time"
             break
-        if abs(tr.dr_pose[IDX[axis]] - dr0) >= cap_deg or abs(tr.pose[IDX[axis]] - start[IDX[axis]]) >= cap_deg:
+        if (abs(tr.dr_pose[IDX[axis]] - dr0) >= CAP_OVER_MODEL * cap_deg
+                or abs(tr.pose[IDX[axis]] - start[IDX[axis]]) >= cap_deg):
             out["end"] = "cap"
             break
         this_ms = min(ms, blind_probe_ms) if blind else ms
@@ -133,7 +187,8 @@ def sweep(tr: Tracker, axis: str, d: int, *, ms: int, max_pulses: int, cap_deg: 
         if row["matched"]:
             blind = 0
             blind_ms = []
-            if row["clean"] and row["observed_deg"] < stall_fraction * row["predicted_deg"]:
+            if row["clean"] and limits.under("range.end_stop", row["observed_deg"],
+                                             stall_fraction * row["predicted_deg"], strict=True):
                 row["end_stop"] = True
                 out["end"] = "stop"
                 out["limit_deg"] = tr.pose[IDX[axis]]
@@ -142,15 +197,15 @@ def sweep(tr: Tracker, axis: str, d: int, *, ms: int, max_pulses: int, cap_deg: 
                 rows.append({**tr.step(axis, -d, backoff_ms, note=f"range:{axis}:backoff"), "backoff": True})
                 break
             travel = abs(tr.pose[IDX[axis]] - start[IDX[axis]])
-            if wrap_check and travel > 360.0:
-                out["end"] = "wrap"
+            if wrap_check and first is not None and travel > WRAP_LOOK_AFTER_DEG:
+                look = _look_at_first(tr, axis, d, first, travel)
+                if look is not None:
+                    looks.append(look)
+                    out["first_view_seen"] = looks
+            wrapped = _wrapped(looks, travel) if wrap_check else None
+            if wrapped:
+                out["end"], out["wrapped_by"] = "wrap", wrapped
                 break
-            if wrap_check and first is not None and travel > 300.0:
-                w = tr.s.aligner.align(first.image, tr.known.frame.image)
-                if w.success:
-                    out["end"] = "wrap"
-                    out["wrap_match_inliers"] = int(w.inliers or 0)
-                    break
         else:
             blind += 1
             blind_ms.append(this_ms)
@@ -192,7 +247,8 @@ def drive_to(tr: Tracker, axis: str, target: float, *, ms_max: int, tol_deg: flo
             dur = min_ms
         row = tr.step(axis, d, int(round(min(ms_max, dur))), note=f"{label}:{axis}")
         rows.append(row)
-        if row["matched"] and row["clean"] and row["predicted_deg"] > 1.0 and row["observed_deg"] < 0.4 * row["predicted_deg"]:
+        if row["matched"] and row["clean"] and row["predicted_deg"] > 1.0 and limits.under(
+                "range.back_end_stop", row["observed_deg"], 0.4 * row["predicted_deg"], strict=True):
             row["end_stop"] = True  # do not keep pushing
             rows.append(tr.step(axis, -d, 600, note=f"{label}:{axis}:backoff"))
             break
@@ -244,7 +300,7 @@ def run_range(
         vfov = 2 * math.degrees(math.atan(frame.image.shape[0] / 2 / model.focal_wide_px))
 
         def budget(cap: float) -> int:
-            return max(1, min(int(cap / max(step_deg, 0.5)) + 6, max_total_pulses - len(s.pulses)))
+            return max(1, min(int(CAP_OVER_MODEL * cap / max(step_deg, 0.5)) + 6, max_total_pulses - len(s.pulses)))
 
         # tilt: confirm the upper stop (mechanical reference), then the lower stop
         sweeps["tilt_up"] = sweep(tr, "tilt", 1, ms=pulse_ms, max_pulses=budget(cap_tilt_deg), cap_deg=cap_tilt_deg,

@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 
 from image_guided_ptz import geometry as geo
+from image_guided_ptz import limits
 from image_guided_ptz.control import move_by, zoom_to_stop
 from image_guided_ptz.mapping import KeyframeMap, localize, optimize_poses, relative_from_homography, render_mosaic
 from image_guided_ptz.motion_model import MotionModel
@@ -110,13 +111,13 @@ def _check_edge(m: KeyframeMap, a: Any, b: Any, edge: dict[str, Any]) -> dict[st
     """Reject weak or inconsistent edges (one bad edge drags the whole graph)."""
     if not edge["success"] or edge["H"] is None:
         return {}
-    if edge["inliers"] < MIN_EDGE_INLIERS:
+    if not limits.count("map.pair_inliers", edge["inliers"], MIN_EDGE_INLIERS):
         return {"success": False, "rejected": f"only {edge['inliers']} inliers"}
     rel = relative_from_homography(np.asarray(edge["H"]), (a.pan, a.tilt), m.K(), m.K())
     if rel is None:
         return {"success": False, "rejected": "not a rotation"}
     err = math.hypot(geo.wrap_deg(a.pan + rel[0] - b.pan), a.tilt + rel[1] - b.tilt)
-    if err > EDGE_CONSISTENCY_DEG:
+    if limits.over("map.pair_pose", err, EDGE_CONSISTENCY_DEG, strict=True):
         return {"success": False, "rejected": f"disagrees with the localized poses by {err:.1f} deg"}
     return {}
 
@@ -183,13 +184,13 @@ def run_map_extend(
     skipped: list[dict[str, Any]] = []
     att = load_attempts(map_dir)
     pl = att.get("pan_limits") or [None, None]
-    limits = {"pan": [pl[0] if pl[0] is not None else -math.inf, pl[1] if pl[1] is not None else math.inf],
+    reach = {"pan": [pl[0] if pl[0] is not None else -math.inf, pl[1] if pl[1] is not None else math.inf],
               "tilt_floor": att["tilt_floor"] if att.get("tilt_floor") is not None else -math.inf}
 
     def remember(pan: float, tilt: float, result: str) -> None:
         att["cells"][_cell_key(pan, tilt)] = result
-        att["pan_limits"] = [v if math.isfinite(v) else None for v in limits["pan"]]
-        att["tilt_floor"] = limits["tilt_floor"] if math.isfinite(limits["tilt_floor"]) else None
+        att["pan_limits"] = [v if math.isfinite(v) else None for v in reach["pan"]]
+        att["tilt_floor"] = reach["tilt_floor"] if math.isfinite(reach["tilt_floor"]) else None
         _save_attempts(map_dir, att)
 
     home_ctx: dict[str, Any] = {}
@@ -226,7 +227,7 @@ def run_map_extend(
                 if max_cells is not None and len(added) + len(skipped) >= max_cells:
                     report["stopped"] = "max_cells"
                     break
-                if not limits["pan"][0] <= pan <= limits["pan"][1] or tilt < limits["tilt_floor"]:
+                if not reach["pan"][0] <= pan <= reach["pan"][1] or tilt < reach["tilt_floor"]:
                     skipped.append({"row": ri, "col": ci, "pan": pan, "tilt": tilt, "reason": "beyond an end stop"})
                     remember(pan, tilt, "beyond an end stop")
                     continue
@@ -238,9 +239,9 @@ def run_map_extend(
                 dr = (here[0] + mv["predicted_deg"]["pan"], here[1] + mv["predicted_deg"]["tilt"])
                 for axis, d in mv["stalled"].items():
                     if axis == "pan":
-                        limits["pan"][1 if d > 0 else 0] = dr[0]
+                        reach["pan"][1 if d > 0 else 0] = dr[0]
                     elif d < 0:
-                        limits["tilt_floor"] = dr[1]
+                        reach["tilt_floor"] = dr[1]
                 frame = s.settled_or_new()
                 feats = s.aligner.extract(frame.image)
                 long_move = (abs(geo.wrap_deg(pan - here[0])) * math.cos(math.radians(here[1])) > 0.5 * m.hfov()
@@ -284,13 +285,13 @@ def run_map_extend(
                 here = (kf.pan, kf.tilt)
                 m.save()  # resumable: every keyframe is on disk before the next move
                 remember(pan, tilt, f"keyframe {kf.id}")
-            report["limits_found"] = {"pan": [v if math.isfinite(v) else None for v in limits["pan"]],
-                                      "tilt_floor": limits["tilt_floor"] if math.isfinite(limits["tilt_floor"]) else None}
+            report["limits_found"] = {"pan": [v if math.isfinite(v) else None for v in reach["pan"]],
+                                      "tilt_floor": reach["tilt_floor"] if math.isfinite(reach["tilt_floor"]) else None}
             if added:
                 report["pose_graph"] = optimize_poses(m, fixed=fixed)
             drift = source_drift(m)
             report["source_keyframe_drift"] = drift
-            if drift["max_deg"] > drift_warn_deg:
+            if limits.over("map.drift", drift["max_deg"], drift_warn_deg, strict=True):
                 report["warning"] = (f"original keyframes moved up to {drift['max_deg']:.2f} deg after re-optimisation: "
                                      "poses defined on the source map (home.json) may need re-checking")
             m.meta["extend_chunks"] = list(m.meta.get("extend_chunks", [])) + [

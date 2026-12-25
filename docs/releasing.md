@@ -22,13 +22,18 @@ file in this repository and environment. No password or token is stored.
 
 1. The same version in `pyproject.toml` and `src/image_guided_ptz/__init__.py`, an entry in
    `CHANGELOG.md`, and the measured table in README and roadmap.
-2. Push `main` first and wait for green tests. The README on PyPI loads its pictures from there.
-3. Optional: Actions, "release", "Run workflow" on `main`. It tests and builds and publishes nothing. It
+2. The campaign, once in full on the final `src/` (`docs/campaign/README.md`, about 40 minutes with 20 processes).
+   Commit its table. `python3 tools/campaign.py check` must find nothing; `release.yml` asks the same. Any
+   later change in `src/` needs a new table. After the release the table becomes `reference.json`.
+3. `python tools/faults.py` (tests/README.md) must end with 0. Then push a branch `ci/...`: the same tests
+   run there. Then `main`, and wait for green tests.
+   The README on PyPI loads its pictures from there.
+4. Optional: Actions, "release", "Run workflow" on `main`. It tests and builds and publishes nothing. It
    does **not** test the login at PyPI; a mistake in the publisher shows up only at the real release.
-4. Look once more that the environment `pypi` has its reviewer and the tag rule.
-5. Push the tag `vX.Y.Z` of a commit on `main`. A tag that does not match the version, or whose commit is
+5. Look once more that the environment `pypi` has its reviewer and the tag rule.
+6. Push the tag `vX.Y.Z` of a commit on `main`. A tag that does not match the version, or whose commit is
    not on `main`, stops the run.
-6. Approve the waiting `publish` job. A version on PyPI can never be replaced, only yanked.
+7. Approve the waiting `publish` job. A version on PyPI can never be replaced, only yanked.
 
 If `publish` fails at the login ("invalid-publisher"), nothing was published: correct the publisher on
 PyPI and use "Re-run failed jobs".

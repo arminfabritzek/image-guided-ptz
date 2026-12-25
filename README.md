@@ -5,7 +5,7 @@ Send a cheap PTZ camera to named places and patrol them, steered only by what th
 [![PyPI](https://img.shields.io/pypi/v/image-guided-ptz.svg)](https://pypi.org/project/image-guided-ptz/)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/arminfabritzek/image-guided-ptz/blob/main/LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://github.com/arminfabritzek/image-guided-ptz/blob/main/pyproject.toml)
-[![Tests (macOS)](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/tests-macos.yml/badge.svg?branch=main)](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/tests-macos.yml)
+[![Tests on Linux](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/ci.yml)
 
 Demo video (on PyPI, open the link):
 
@@ -125,19 +125,21 @@ Details: [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-p
 ## Known limits
 
 - **Tested on one camera model** (SV3C, 10x zoom) at one site. Other cameras are untested.
-- **Not everything ran on the real camera.** The last test there was on 24 December 2026.
-  Not repeated in it: zoomed places and the way home at the end of a patrol. Only in the simulator so far:
-  finding the end of the zoom range, the second try after a wrong zoom, and refusing a place that drifted
-  away or cannot show its spot. The final rule for the start view was checked on recorded maps.
+- **Not everything ran on the real camera.** The last test there was on 26 December 2026,
+  with wide views only: fast drives, stopping, the way home and one patrol round. Zoomed places were not repeated in it. Only in the simulator so far:
+  finding the end of the zoom range, the second try after a wrong zoom, refusing a place that drifted
+  away or cannot show its spot, not steering on a wrong match after the zoom, maps all the way round, and
+  gear slack at the start of a session. The final rule for the start view was checked on recorded maps.
 - **Daylight only.** Matching fails below a mean brightness of about 40; sessions stop at 25.
 - **Weather.** Heavy rain or snow can make the final zoom check fail (one miss in five visits
   during snowfall).
 - **Zoomed places are slower and less certain.** Wide places took about 40 s per visit,
   zoomed places (2-3x) 55-90 s. Zoom relies on the zoom table measured during setup.
-  Above about 4x, saving a place can be refused (in the simulator about one in five at 5.7x); a second
-  or third try usually works. About 1 in 100 places saved there kept a zoom that was 10-30 % wrong.
+  Above about 4x, saving a place can be refused (in the simulator about one in fourteen at 5.7x); a second
+  or third try usually works. About 1 in 100 places saved there kept a zoom that was 10-40 % wrong.
 - **Needs OpenCV 5.1 or newer** (`opencv-python-headless>=5.1,<6`); the tests are not run with OpenCV 4.
-- **Simulator tests pass on macOS arm64, Linux arm64 and Linux x86_64.** Failed tests in 0.3.0, by
+- **Simulator tests pass on macOS arm64, Linux arm64 and Linux x86_64.** The badge above stands for Linux;
+  every push is tested on macOS as well when GitHub has a Mac free, in [its own workflow](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/macos.yml). Failed tests in 0.3.0, by
   end-stop model (OpenCV 5.1.0):
 
   | Platform | camera | motor |
