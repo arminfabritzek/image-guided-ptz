@@ -2,9 +2,8 @@ name: macos
 
 # The same tests on macOS, compared with one Linux x86_64 machine. On its own, because GitHub
 # often has no Mac free: a job then ends without a runner after 15 minutes. That proves nothing
-# and is no failure, so it must not decide about a push (ci.yml does). The last job says which it was.
+# and is no failure, so it must not decide about a pull request (ci.yml does). The last job says which it was.
 on:
-  push:
   pull_request:
   workflow_dispatch:
 

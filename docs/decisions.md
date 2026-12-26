@@ -110,8 +110,9 @@ Since 0.3.0 there are three layers (`tests/README.md`):
 What the gate cannot show: whether real matching got worse. Only the campaign sees that, and only a real
 camera sees what the simulator does not draw. The rules for changes are in `AGENTS.md`.
 
-`ci.yml` decides about a push: Linux arm64, Linux x86_64 and the imitated older x86_64, compared with each
-other. `macos.yml` runs the same tests on macOS arm64 and one Linux x86_64 machine and compares those two. It
+`ci.yml` decides about a pull request, and runs again on `main`: Linux arm64, Linux x86_64 and the imitated older x86_64, compared with each
+other. Its last job, `check`, is green only if all others are. `macos.yml` runs the same tests, for pull requests
+and by hand, on macOS arm64 and one Linux x86_64 machine and compares those two. It
 has no badge: GitHub often has no Mac free (the first trial: one of three Mac jobs got no runner in 15
 minutes), which says nothing about the package but would show red. The last job then says "No runner, nothing proven". Both
 start by themselves only in the public repository; elsewhere by hand, because machine minutes cost there.

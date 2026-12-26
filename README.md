@@ -139,7 +139,7 @@ Details: [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-p
   or third try usually works. About 1 in 100 places saved there kept a zoom that was 10-40 % wrong.
 - **Needs OpenCV 5.1 or newer** (`opencv-python-headless>=5.1,<6`); the tests are not run with OpenCV 4.
 - **Simulator tests pass on macOS arm64, Linux arm64 and Linux x86_64.** The badge above stands for Linux;
-  every push is tested on macOS as well when GitHub has a Mac free, in [its own workflow](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/macos.yml). Failed tests in 0.3.0, by
+  every pull request is tested on macOS as well when GitHub has a Mac free, in [its own workflow](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/macos.yml). Failed tests in 0.3.0, by
   end-stop model (OpenCV 5.1.0):
 
   | Platform | camera | motor |
@@ -154,6 +154,11 @@ Details: [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-p
   Mac, drives and patrols also from Linux x86_64. A Raspberry Pi with a real camera is untested.
 - **Plain views.** A plain wall gives no localization; the camera then does not move on a guess
   and may stop short of a target there.
+- **A map can be bent without anybody being told.** In a map of the real camera two neighbouring parts were joined
+  about 10 deg wrong. The first move across that zone ended up to 18 deg off; the picture then corrected it, and
+  every drive arrived. A new setup may help. 0.4.0 is to find and repair this.
+- **Corrections at about 4x zoom can take longer** on a camera that does not turn slower when zoomed in: its tilt speed
+  is measured only roughly there. Seen in the simulator only.
 - **Setup takes 40-80 minutes** of camera time; the zoom part measures one level per chunk.
 - **The map is not updated yet.** It survived one night and a change of light, not seasons.
   Repetitive structure (railings, fences) can misplace single keyframes.

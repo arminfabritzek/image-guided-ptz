@@ -23,7 +23,8 @@ Changed
 - A visit from a zoomed-in view and going home from a lost view look near the last known direction first
   and search the whole map less often (15 s per frame on a small computer). A wrong direction only costs
   time.
-- Messages, the setup report and the web page are in English. Programs that search these texts for
+- Messages, the setup report and the web page are in English, except two words of `places patrol` on the command
+  line ("TREFFER" for a hit, "daneben" for a miss). Programs that search these texts for
   German words need a change.
 
 Fixed

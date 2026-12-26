@@ -1,6 +1,6 @@
 name: tests
 
-# The tests of one push, called by ci.yml, macos.yml and release.yml. What each job is
+# The tests of one commit, called by ci.yml, macos.yml and release.yml. What each job is
 # for: tests/README.md. Seeds and rates are not measured here: tools/seeds.py, tools/campaign.py.
 on:
   workflow_call:
@@ -139,14 +139,16 @@ jobs:
           test "$code" = 0 || test "$code" = 2
       - name: A machine gave no result
         # Not green, because nothing is proven, but no failure of a test or of the comparison either.
-        if: ${{ steps.compare.outputs.code == '2' || (steps.compare.outputs.code == '0' && needs.runs.result == 'cancelled') }}
+        if: ${{ steps.compare.outputs.code == '2' || (steps.compare.outputs.code == '0' && contains(fromJSON('["cancelled", "abandoned"]'), needs.runs.result)) }}
         shell: bash
         env:
           GATE: ${{ needs.gate.result }}
           RUNS: ${{ needs.runs.result }}
         run: |
           missing=$(grep '^files are missing' compared.txt || echo "missing: the complete runs")
-          if [ "$RUNS" != failure ] && [ "$GATE" = cancelled ] || { [ "$GATE" = success ] && [ "$RUNS" = cancelled ]; }; then
+          # GitHub says "abandoned", not "cancelled", when no runner took a job (seen on 26 December 2026)
+          stopped() { [ "$1" = cancelled ] || [ "$1" = abandoned ]; }
+          if [ "$RUNS" != failure ] && stopped "$GATE" || { [ "$GATE" = success ] && stopped "$RUNS"; }; then
             # a test that hangs is stopped by its own step and counts as failed, so this is no hang
             title="No runner, nothing proven"
             text="A machine got no runner, or was stopped before it had a result. No test failed there. $missing"

@@ -1,9 +1,10 @@
 name: ci
 
-# Decides about a push, on Linux only: there is always a machine. macOS: macos.yml.
+# Decides about a pull request, on Linux only: there is always a machine. macOS: macos.yml.
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -29,3 +30,15 @@ jobs:
     uses: ./.github/workflows/tests.yml
     with:
       machines: '["ubuntu-24.04-arm", "ubuntu-latest"]'
+
+  check:
+    # The one job a rule for main has to name. Always runs: GitHub counts a skipped job as passed.
+    # Every new job of this file belongs into `needs`.
+    if: always()
+    needs: [privacy, tests]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35  # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}

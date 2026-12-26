@@ -2,14 +2,14 @@
 
 | Folder | Question | Pictures | When |
 |---|---|---|---|
-| `gate/` | does the code decide right? | exact stand-in, calculated by the simulator | every push |
-| `gate/vision/` | do the picture functions see right? | real, a few fixed ones, wide tolerance | every push |
-| `replay/` | do faults that once happened stay repaired? | recorded matches | every push |
-| `runs/` | do the parts fit together? | real, a few complete easy runs | every push |
+| `gate/` | does the code decide right? | exact stand-in, calculated by the simulator | every pull request |
+| `gate/vision/` | do the picture functions see right? | real, a few fixed ones, wide tolerance | every pull request |
+| `replay/` | do faults that once happened stay repaired? | recorded matches | every pull request |
+| `runs/` | do the parts fit together? | real, a few complete easy runs | every pull request |
 | `tools/campaign.py` | how often does it work? | real, many scenes and much noise | before a release |
 
 ```
-pytest -n 4                                              # everything a push runs, about 5 minutes
+pytest -n 4                                              # everything a pull request runs, about 5 minutes
 PTZ_SIM_END_STOP=motor pytest -n 4                       # the other end-stop model
 python tools/seeds.py tests/gate --seeds 0-99 --jobs 6   # does it hold for every chance?
 python tools/faults.py --jobs 3                          # do the tests find real faults?
