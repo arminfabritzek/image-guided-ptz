@@ -25,6 +25,7 @@ import cv2
 import numpy as np
 
 from image_guided_ptz import geometry as geo
+from image_guided_ptz import limits
 from image_guided_ptz.config import DATA_DIR
 from image_guided_ptz.control import ZOOM_FIRST_PULSE_MS, _next_zoom_pulse_ms, return_home
 from image_guided_ptz.frames.base import Frame
@@ -116,7 +117,8 @@ class Calibrator:
             expected = self.expected_px(axis, direction, rec.effective_window_s) if check_stop else None
             m.extra["expected_px"] = expected
             limit = 0.75 if kind == "big" else 0.5  # long pulses vary less: catch partial stop hits
-            if expected is not None and expected >= 20 and observed < limit * expected:
+            if expected is not None and limits.over("calibration.end_stop_expected", expected, 20) and limits.under(
+                    "calibration.end_stop", observed, limit * expected, strict=True):
                 # only same-direction pulses can reveal a stop (reversals lose the slack)
                 m.end_stop = True
                 self.end_stops[key] = True
@@ -252,7 +254,7 @@ def estimate_focal_and_tilt(measurements: list[PulseMeasurement], width: int, he
     for m in measurements:
         if m.success and m.H is not None and m.axis in ("pan", "tilt"):
             shift = math.hypot(m.dx or 0, m.dy or 0)
-            if shift > 0.12 * width:  # big rotations only: small ones carry no focal information
+            if limits.over("calibration.focal_shift", shift, 0.12 * width, strict=True):  # big rotations only: small ones carry no focal information
                 hs.append(np.asarray(m.H))
     out: dict[str, Any] = {"n_homographies": len(hs)}
     if len(hs) >= 2:

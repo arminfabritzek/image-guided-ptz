@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from image_guided_ptz import geometry as geo
+from image_guided_ptz import limits
 from image_guided_ptz.control import AlignConfig, _zoom_by, move_by, return_home, visual_align, zoom_to_stop
 from image_guided_ptz.mapping import Keyframe, KeyframeMap, LocalizationResult, localize
 from image_guided_ptz.motion_model import MotionModel
@@ -76,7 +77,8 @@ def stable_localization(s: Session, m: KeyframeMap, *, frames: int = LOC_FRAMES,
         tried.append({k: loc.to_dict().get(k) for k in ("success", "pan", "tilt", "zoom", "inliers", "max_inliers")})
         if loc.success:
             for other in ok:
-                if geo.angular_distance((loc.pan, loc.tilt), (other.pan, other.tilt)) <= agree_deg:
+                if limits.under("localize.frames_agree", geo.angular_distance((loc.pan, loc.tilt), (other.pan, other.tilt)),
+                                agree_deg):
                     best = max((loc, other), key=lambda r: (r.inliers, r.quality))
                     s.log("localize_frames", where=where or "confirm", frames=tried, accepted=True)
                     return best, tried
@@ -100,7 +102,7 @@ def near_localization(s: Session, m: KeyframeMap, near: tuple[float, float], *, 
     """Where the settled view is, searched only near ``near``: one frame if it matches
     strongly (and within ``trust_within_deg``), else two that agree; never the whole map."""
     loc = localize(m, s.aligner, s.settled_or_new().image, prior=near, enough_inliers=NEAR_STRONG_INLIERS)
-    strong = loc.success and loc.inliers >= NEAR_STRONG_INLIERS
+    strong = loc.success and limits.count("localize.strong", loc.inliers, NEAR_STRONG_INLIERS)
     if strong and (trust_within_deg is None or geo.angular_distance((loc.pan, loc.tilt), near) <= trust_within_deg):
         s.log("localize_near", where=where, accepted=True, pan=loc.pan, tilt=loc.tilt, zoom=loc.zoom,
               inliers=loc.inliers, seconds=loc.seconds)
@@ -115,7 +117,7 @@ def confirmed_localization(s: Session, m: KeyframeMap, near: tuple[float, float]
     neighbourhood under 1 s."""
     if near is not None:
         loc, tried = stable_localization(s, m, prior=near, where=f"{where}:near")
-        if loc.success and loc.inliers >= NEAR_STRONG_INLIERS:
+        if loc.success and limits.count("localize.strong", loc.inliers, NEAR_STRONG_INLIERS):
             return loc, tried
     return stable_localization(s, m, where=where)
 

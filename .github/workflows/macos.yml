@@ -1,0 +1,20 @@
+name: macos
+
+# The same tests on macOS, compared with one Linux x86_64 machine. On its own, because GitHub
+# often has no Mac free: a job then ends without a runner after 15 minutes. That proves nothing
+# and is no failure, so it must not decide about a pull request (ci.yml does). The last job says which it was.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # Elsewhere only by hand: minutes of a Mac cost ten times as much there.
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'arminfabritzek/image-guided-ptz'
+    uses: ./.github/workflows/tests.yml
+    with:
+      machines: '["macos-latest", "ubuntu-latest"]'
+      older: false

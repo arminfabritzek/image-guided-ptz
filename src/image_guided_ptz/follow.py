@@ -316,7 +316,9 @@ class Follower:
                                (abs(r.pixel_dx) / w, abs(r.pixel_dy) / h) if ok else None)
         zm = [mv for mv in pending if mv.axis == "zoom"]
         if zm and zoom_before is not None:
-            if ok and zoom_match_ok(r) and 0.5 < r.scale < 2.0 and (r.scale > 1.0) == (zm[0].direction > 0):
+            # against what the pulse should do, not flat: a pulse of 1 s can zoom by more than 2
+            fits = ok and zoom_match_ok(r) and 0.5 < r.scale / math.exp(zm[0].predicted) < 2.0
+            if fits and (r.scale > 1.0) == (zm[0].direction > 0):
                 self.state.zoom = min(self.state.zoom_max * 1.25, max(1.0, zoom_before * float(r.scale)))
                 out["zoom"] = {"measured_scale": round(float(r.scale), 4), "predicted_ln": round(zm[0].predicted, 4)}
             else:

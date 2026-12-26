@@ -1,8 +1,10 @@
 name: ci
 
+# Decides about a pull request, on Linux only: there is always a machine. macOS: macos.yml.
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -21,28 +23,22 @@ jobs:
           python3 tools/privacy_check.py --all
           python3 tools/privacy_check.py --history
 
-  tests-linux:
-    # Automatic only in the public repository, like tests-macos.yml; elsewhere by hand.
+  tests:
+    # Automatic only in the public repository; anywhere else (a private copy, forks) by hand,
+    # because machine minutes cost there.
     if: github.event_name == 'workflow_dispatch' || github.repository == 'arminfabritzek/image-guided-ptz'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04-arm, ubuntu-latest]
-        end_stop: [camera, motor]
+    uses: ./.github/workflows/tests.yml
+    with:
+      machines: '["ubuntu-24.04-arm", "ubuntu-latest"]'
+
+  check:
+    # The one job a rule for main has to name. Always runs: GitHub counts a skipped job as passed.
+    # Every new job of this file belongs into `needs`.
+    if: always()
+    needs: [privacy, tests]
+    runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35  # v1.3.0
         with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.12"
-      - run: pip install -e '.[dev]' 'opencv-python-headless==5.1.0.95'  # the tested version (docs/decisions.md)
-      - name: CPU and math libraries
-        run: |
-          grep -m1 -iE 'model name|^CPU part' /proc/cpuinfo || true
-          python -c "import numpy; numpy.show_config()" | grep -i 'name' | head -2
-      - name: Simulator tests on ${{ matrix.os }} (end-stop model ${{ matrix.end_stop }})
-        env:
-          PTZ_SIM_END_STOP: ${{ matrix.end_stop }}
-        run: pytest
+          jobs: ${{ toJSON(needs) }}

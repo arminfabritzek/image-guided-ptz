@@ -17,7 +17,7 @@ docs/decisions.md, "OpenCV 5", fail as expected and are not counted):
 
 Until 0.2.1 one setup test failed on x86_64 with an empty zoom table. The cause was not the platform:
 the tele stop was recognised only by luck (docs/decisions.md, "0.3.0: the tele stop"). The Linux jobs
-now run on every push to the public repository.
+now run on every pull request and on `main`.
 
 Still open: rounding differs between processors and even with the number of threads, so a green run
 covers one course of events. With 32 different image noises per version, 2 simulated setups on x86_64

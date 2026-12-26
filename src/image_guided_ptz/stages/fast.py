@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from image_guided_ptz import geometry as geo
+from image_guided_ptz import limits
 from image_guided_ptz.drivers.base import MIN_PULSE_MS
 from image_guided_ptz.mapping import KeyframeMap
 from image_guided_ptz.motion_model import MotionModel
@@ -59,6 +60,10 @@ class Step:
     degrees: float  # expected, positive
 
 
+def _key(axis: str, direction: int) -> str:
+    return f"{axis}{'+' if direction > 0 else '-'}"
+
+
 @dataclass
 class DriveGain:
     """What the camera taught beyond its motion model: observed / predicted angle per axis
@@ -68,6 +73,9 @@ class DriveGain:
     values: dict[str, float] = field(default_factory=dict)
     # the way each axis turned last, across drives: a reversal first takes up the gear slack
     directions: dict[str, int] = field(default_factory=dict)
+    # axes whose last move surely took up all of the slack. After small corrections, a careful
+    # drive or somebody else's move part of it may be open, and the next move takes it up
+    engaged: set[str] = field(default_factory=set)
 
     @classmethod
     def load(cls, path: Path) -> DriveGain:
@@ -80,12 +88,12 @@ class DriveGain:
         return cls(path, values)
 
     def get(self, axis: str, direction: int) -> float:
-        return self.values.get(f"{axis}{'+' if direction > 0 else '-'}", 1.0)
+        return self.values.get(_key(axis, direction), 1.0)
 
     def learn(self, axis: str, direction: int, ratio: float) -> None:
-        if not GAIN_LIMITS[0] <= ratio <= GAIN_LIMITS[1]:
+        if not (limits.over("fast.gain", ratio, GAIN_LIMITS[0]) and limits.under("fast.gain", ratio, GAIN_LIMITS[1])):
             return
-        key = f"{axis}{'+' if direction > 0 else '-'}"
+        key = _key(axis, direction)
         old = self.values.get(key)
         self.values[key] = ratio if old is None else old + GAIN_WEIGHT * (ratio - old)
         if self.path is not None:
@@ -189,9 +197,9 @@ def plan_axis(model: MotionModel, gain: DriveGain, axis: str, delta_deg: float, 
     return steps
 
 
-def _bounded(start: float, end: float, limits: tuple[float, float], share: float) -> float:
-    """The end of a move that stays inside ``limits`` even when it runs ``share`` too far."""
-    low, high = limits
+def _bounded(start: float, end: float, span: tuple[float, float], share: float) -> float:
+    """The end of a move that stays inside ``span`` even when it runs ``share`` too far."""
+    low, high = span
     delta = end - start
     room = (high - start) if delta > 0 else (start - low)
     return start + math.copysign(min(abs(delta), max(0.0, room) / (1.0 + share)), delta)
@@ -219,10 +227,10 @@ def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[floa
     for attempt in range(cfg.max_corrections + 1):
         # pan first: both ends of the way are then inside the map, so is the corner
         steps: list[Step] = []
-        for axis, i, limits in (("pan", 0, pans), ("tilt", 1, tilts)):
+        for axis, i, span in (("pan", 0, pans), ("tilt", 1, tilts)):
             if attempt and abs(aim[i] - pose[i]) <= cfg.aim_deg:
                 continue
-            end = _bounded(pose[i], aim[i], limits, cfg.overrun_share)
+            end = _bounded(pose[i], aim[i], span, cfg.overrun_share)
             steps += plan_axis(model, gain, axis, end - pose[i], last=gain.directions.get(axis), max_pulse_ms=max_pulse)
         if attempt == 0:
             s.log("fast_plan", start=list(start), aim=list(aim), steps=[vars(x) for x in steps])
@@ -231,6 +239,10 @@ def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[floa
         else:
             out["corrections"] = attempt
         expected = pose
+        moving = {x.axis: x.direction for x in steps}
+        reversed_ = {a for a, d in moving.items() if gain.directions.get(a, d) != d}
+        engaged = gain.engaged & set(moving)
+        gain.engaged -= engaged
         for step in steps:
             progress.begin(step)
             gain.directions[step.axis] = step.direction
@@ -238,6 +250,8 @@ def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[floa
             progress.finish(rec.effective_window_s)
             moved = step.direction * step.degrees
             expected = (expected[0] + moved, expected[1]) if step.axis == "pan" else (expected[0], expected[1] + moved)
+        gain.engaged |= {a for a, d in moving.items()
+                         if sum(x.degrees for x in steps if x.axis == a) >= max(model.backlash_deg(_key(a, d)), 0.01)}
         try:
             s.settled_frame(cfg.settle_s)
         except NotSettled:
@@ -249,16 +263,16 @@ def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[floa
             out["reason"], out["pose"] = "not located", None
             break
         found = (float(loc.pan), float(loc.tilt))
-        _learn(gain, steps, pose, found)
+        _learn(gain, model, steps, pose, found, reversed_=reversed_, engaged=engaged)
         out["moves"].append({"expected": list(expected), "found": list(found), "inliers": loc.inliers})
         pose = found
         progress.correct(found)
         out["pose"], out["zoom"] = list(found), loc.zoom
         out["error_deg"] = geo.angular_distance(found, aim)
-        if out["error_deg"] <= min(cfg.good_enough_deg, cfg.tolerance_deg):
+        if limits.under("fast.good_enough", out["error_deg"], min(cfg.good_enough_deg, cfg.tolerance_deg)):
             break
     if out["pose"] is not None:
-        out["ok"] = out["error_deg"] <= cfg.tolerance_deg
+        out["ok"] = limits.under("fast.arrived", out["error_deg"], cfg.tolerance_deg)
         if not out["ok"]:
             out["reason"] = "off target"
     out["seconds"] = s.clock.now() - t0
@@ -266,7 +280,10 @@ def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[floa
     return out
 
 
-def _learn(gain: DriveGain, steps: list[Step], before: tuple[float, float], after: tuple[float, float]) -> None:
+def _learn(gain: DriveGain, model: MotionModel, steps: list[Step], before: tuple[float, float],
+           after: tuple[float, float], *, reversed_: set[str], engaged: set[str]) -> None:
+    """``reversed_``: axes planned with the gear slack first; ``engaged``: axes whose gears
+    were surely engaged before the move."""
     for i, axis in enumerate(("pan", "tilt")):
         own = [x for x in steps if x.axis == axis]
         planned = sum(x.degrees for x in own)
@@ -274,7 +291,21 @@ def _learn(gain: DriveGain, steps: list[Step], before: tuple[float, float], afte
             continue
         direction = own[0].direction
         observed = direction * (after[i] - before[i])
-        gain.learn(axis, direction, gain.get(axis, direction) * observed / planned)
+        used = gain.get(axis, direction)
+        slack = model.backlash_deg(_key(axis, direction))
+        # what the motor turned by the model: the slack of a reversal is in it, not in the plan
+        turned = planned / used + (slack if axis in reversed_ else 0.0)
+        # The slack that went into this move lies between these two. What it explains says
+        # nothing about the speed; only the rest does (a camera 30 % slower than its model).
+        if axis in engaged:
+            low = high = slack if axis in reversed_ else 0.0
+        elif slack > 0.0:
+            low, high = 0.0, slack
+        else:
+            continue  # never measured: no telling how much it explains
+        slowest, fastest = (observed + low) / turned, (observed + high) / turned
+        if not slowest <= used <= fastest:
+            gain.learn(axis, direction, fastest if fastest < used else slowest)
 
 
 __all__ = ["DriveGain", "DriveProgress", "FastConfig", "fast_move", "map_range", "plan_axis"]

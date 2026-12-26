@@ -25,6 +25,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from image_guided_ptz import limits
 from image_guided_ptz.clock import Clock, RealClock
 from image_guided_ptz.config import DATA_DIR
 from image_guided_ptz.drivers.base import PtzDriver, PulseRecord
@@ -166,6 +167,7 @@ class Session:
         self.events: list[dict[str, Any]] = []
         self.home_result: dict[str, Any] | None = None
         self._journal = None
+        self._limits = limits.Tally(self.log)
         self._old_handlers: dict[int, Any] = {}
         self.started_at = time.time()
 
@@ -179,6 +181,7 @@ class Session:
         self._check_light(first, "start")
         if self.known_start:
             self.log("known_start")
+            self._limits.open()
             return self
         self.clock.sleep(self.still_wait_s)
         second = self.frames.read()
@@ -226,6 +229,7 @@ class Session:
         latest = SESSIONS_DIR / "LATEST"
         latest.parent.mkdir(parents=True, exist_ok=True)
         latest.write_text(str(self.out_dir), encoding="utf-8")
+        self._limits.open()
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
@@ -252,10 +256,13 @@ class Session:
         finally:
             if self.progress is not None:
                 self.progress.end()
-            if self._journal:
-                self._journal.close()
-                self._journal = None
-            self._restore_signal_handlers()
+            try:
+                self._limits.close()
+            finally:
+                if self._journal:
+                    self._journal.close()
+                    self._journal = None
+                self._restore_signal_handlers()
 
     # -------------------------------------------------------------- signals
     def _install_signal_handlers(self) -> None:

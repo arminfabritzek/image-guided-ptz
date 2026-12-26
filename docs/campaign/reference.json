@@ -1,0 +1,3143 @@
+{
+ "src": "9f1fbae3bd5bac1d2885a56bb4e1875f2aee39f627b0547d4967263a839292b9",
+ "cases": "1ae66e3272e27a064f13fb3e04d8851f76a5ec2c352065f0c49593dd09af88bc",
+ "runs": {
+  "drives/camera/other processors": 34,
+  "drives/camera/normal": 100,
+  "drives/motor/other processors": 34,
+  "drives/motor/normal": 100,
+  "follow/camera/other processors": 17,
+  "follow/camera/normal": 50,
+  "follow/motor/other processors": 17,
+  "follow/motor/normal": 50,
+  "home/camera/other processors": 34,
+  "home/camera/normal": 100,
+  "home/motor/other processors": 34,
+  "home/motor/normal": 100,
+  "places/camera/other processors": 14,
+  "places/camera/normal": 40,
+  "places/motor/other processors": 14,
+  "places/motor/normal": 40,
+  "range/camera/other processors": 34,
+  "range/camera/normal": 100,
+  "range/motor/other processors": 34,
+  "range/motor/normal": 100,
+  "setup/camera/other processors": 17,
+  "setup/camera/normal": 50,
+  "setup/motor/other processors": 17,
+  "setup/motor/normal": 50,
+  "spots/camera/other processors": 17,
+  "spots/camera/normal": 50,
+  "spots/motor/other processors": 17,
+  "spots/motor/normal": 50
+ },
+ "violations": [
+  {
+   "case": "places",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 8,
+   "what": "place: said to be there, but 5.5 deg off (0.63 promised)"
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 16,
+   "what": "place: said to be there, but 1.7 deg off (0.50 promised)"
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 26,
+   "what": "place: said to be there, but 5.3 deg off (0.50 promised)"
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 28,
+   "what": "place: said to be there, but 9.8 deg off (0.50 promised)"
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 8,
+   "what": "place: said to be there, but 5.5 deg off (0.63 promised)"
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 16,
+   "what": "place: said to be there, but 1.7 deg off (0.50 promised)"
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 26,
+   "what": "place: said to be there, but 5.3 deg off (0.50 promised)"
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 28,
+   "what": "place: said to be there, but 9.8 deg off (0.50 promised)"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "haswell",
+   "seed": 6,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "haswell",
+   "seed": 48,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "haswell",
+   "seed": 69,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "no_avx",
+   "seed": 9,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "no_avx",
+   "seed": 30,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "no_avx",
+   "seed": 72,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "no_avx",
+   "seed": 93,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "no_ipp",
+   "seed": 12,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "no_ipp",
+   "seed": 33,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "no_ipp",
+   "seed": 54,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "no_ipp",
+   "seed": 96,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 0,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 1,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 2,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 4,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 5,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 6,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 8,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 9,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 10,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 12,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 13,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 16,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 18,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 20,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 21,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 22,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 24,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 29,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 30,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 32,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 33,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 36,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 38,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 40,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 41,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 42,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 44,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 45,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 46,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 48,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 49,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 50,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 53,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 54,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 57,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 60,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 62,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 64,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 68,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 69,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 70,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 72,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 74,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 77,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 78,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 80,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 81,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 82,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 84,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 85,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 86,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 88,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 89,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 92,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 93,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 96,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 98,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "numpy_base",
+   "seed": 36,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "numpy_base",
+   "seed": 57,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "numpy_base",
+   "seed": 78,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "old_cpu",
+   "seed": 18,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "old_cpu",
+   "seed": 60,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "old_cpu",
+   "seed": 81,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "prescott",
+   "seed": 24,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "prescott",
+   "seed": 45,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "threads4",
+   "seed": 0,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "threads4",
+   "seed": 21,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "threads4",
+   "seed": 42,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "variant": "threads4",
+   "seed": 84,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "haswell",
+   "seed": 6,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "haswell",
+   "seed": 48,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "no_avx",
+   "seed": 9,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "no_avx",
+   "seed": 30,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "no_avx",
+   "seed": 72,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "no_avx",
+   "seed": 93,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "no_ipp",
+   "seed": 12,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "no_ipp",
+   "seed": 33,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "no_ipp",
+   "seed": 54,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "no_ipp",
+   "seed": 96,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 0,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 1,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 2,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 4,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 5,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 6,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 8,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 9,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 10,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 12,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 13,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 14,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 16,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 17,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 18,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 20,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 21,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 22,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 24,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 29,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 30,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 32,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 33,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 36,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 37,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 38,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 40,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 41,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 42,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 44,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 45,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 46,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 48,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 49,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 50,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 53,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 54,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 57,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 60,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 62,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 64,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 68,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 70,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 72,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 74,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 77,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 78,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 81,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 82,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 84,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 85,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 86,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 88,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 89,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 92,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 93,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 96,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 98,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "numpy_base",
+   "seed": 36,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "numpy_base",
+   "seed": 57,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "numpy_base",
+   "seed": 78,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "old_cpu",
+   "seed": 18,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "old_cpu",
+   "seed": 60,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "old_cpu",
+   "seed": 81,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "prescott",
+   "seed": 24,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "prescott",
+   "seed": 45,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "threads4",
+   "seed": 0,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "threads4",
+   "seed": 21,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "threads4",
+   "seed": 42,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "variant": "threads4",
+   "seed": 84,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 2,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 5,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 8,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 11,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 14,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 17,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 20,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 23,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 26,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 29,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 32,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 35,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 38,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 41,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 44,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "variant": "normal",
+   "seed": 47,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 2,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 5,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 8,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 11,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 14,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 17,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 20,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 23,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 26,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 29,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 32,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 35,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 38,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 41,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 44,
+   "what": "a camera with end stops was taken for an endless one"
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "variant": "normal",
+   "seed": 47,
+   "what": "a camera with end stops was taken for an endless one"
+  }
+ ],
+ "rows": [
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "normal",
+   "statement": "careful drives arrive",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "normal",
+   "statement": "fast drives arrive",
+   "k": 99,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    83
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "normal",
+   "statement": "fast drives arrive, camera 30 % slow",
+   "k": 89,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    3,
+    18,
+    27,
+    28,
+    42,
+    58,
+    68,
+    87,
+    92,
+    93,
+    94
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 91,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    12,
+    15,
+    50,
+    71,
+    74,
+    77,
+    78,
+    92,
+    96
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "careful drives arrive",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "fast drives arrive",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "fast drives arrive, camera 30 % slow",
+   "k": 27,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    27,
+    72,
+    93,
+    18,
+    3,
+    87,
+    42
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 29,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    12,
+    96,
+    15,
+    78,
+    81
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "normal",
+   "statement": "careful drives arrive",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "normal",
+   "statement": "fast drives arrive",
+   "k": 99,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    83
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "normal",
+   "statement": "fast drives arrive, camera 30 % slow",
+   "k": 89,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    3,
+    18,
+    27,
+    28,
+    42,
+    58,
+    68,
+    87,
+    92,
+    93,
+    94
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 91,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    12,
+    15,
+    50,
+    71,
+    74,
+    77,
+    78,
+    92,
+    96
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "careful drives arrive",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "fast drives arrive",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "fast drives arrive, camera 30 % slow",
+   "k": 27,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    27,
+    72,
+    93,
+    18,
+    3,
+    87,
+    42
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 29,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    12,
+    96,
+    15,
+    78,
+    81
+   ]
+  },
+  {
+   "case": "follow",
+   "model": "camera",
+   "group": "normal",
+   "statement": "ends when the target is gone",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "camera",
+   "group": "normal",
+   "statement": "target in view (95 % of the time)",
+   "k": 48,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    23,
+    35
+   ]
+  },
+  {
+   "case": "follow",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "ends when the target is gone",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "target in view (95 % of the time)",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "motor",
+   "group": "normal",
+   "statement": "ends when the target is gone",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "motor",
+   "group": "normal",
+   "statement": "target in view (95 % of the time)",
+   "k": 48,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    23,
+    35
+   ]
+  },
+  {
+   "case": "follow",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "ends when the target is gone",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "target in view (95 % of the time)",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "normal",
+   "statement": "home from a wrong direction",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "normal",
+   "statement": "home from an unknown direction",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 91,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    12,
+    15,
+    50,
+    71,
+    74,
+    77,
+    78,
+    92,
+    96
+   ]
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "home from a wrong direction",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "home from an unknown direction",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 29,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    12,
+    96,
+    15,
+    78,
+    81
+   ]
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "normal",
+   "statement": "home from a wrong direction",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "normal",
+   "statement": "home from an unknown direction",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 91,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    12,
+    15,
+    50,
+    71,
+    74,
+    77,
+    78,
+    92,
+    96
+   ]
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "home from a wrong direction",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "home from an unknown direction",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 29,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    12,
+    96,
+    15,
+    78,
+    81
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "all three wide places saved",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "all three zoomed places saved",
+   "k": 36,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    2,
+    4,
+    14,
+    29
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "drawn spots in the middle, wide (3 % of the width)",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "drawn spots in the middle, zoomed (3 % of the width)",
+   "k": 24,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    1,
+    3,
+    8,
+    13,
+    15,
+    16,
+    17,
+    18,
+    23,
+    25,
+    26,
+    27,
+    28,
+    29,
+    31,
+    38
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 38,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    12,
+    15
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "no wide place over 1 deg off",
+   "k": 36,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    5,
+    8,
+    12,
+    17
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "no zoomed place over 1 deg off",
+   "k": 28,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    3,
+    8,
+    13,
+    15,
+    16,
+    18,
+    19,
+    25,
+    26,
+    28,
+    29,
+    36
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "all three wide places saved",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "all three zoomed places saved",
+   "k": 13,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "drawn spots in the middle, wide (3 % of the width)",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "drawn spots in the middle, zoomed (3 % of the width)",
+   "k": 11,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    27,
+    15,
+    18
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 12,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    12,
+    15
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "no wide place over 1 deg off",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "no zoomed place over 1 deg off",
+   "k": 11,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    15,
+    36,
+    18
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "all three wide places saved",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "all three zoomed places saved",
+   "k": 36,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    2,
+    4,
+    14,
+    29
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "drawn spots in the middle, wide (3 % of the width)",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "drawn spots in the middle, zoomed (3 % of the width)",
+   "k": 24,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    1,
+    3,
+    8,
+    13,
+    15,
+    16,
+    17,
+    18,
+    23,
+    25,
+    26,
+    27,
+    28,
+    29,
+    31,
+    38
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 38,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    12,
+    15
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "no wide place over 1 deg off",
+   "k": 36,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    5,
+    8,
+    12,
+    17
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "no zoomed place over 1 deg off",
+   "k": 28,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    3,
+    8,
+    13,
+    15,
+    16,
+    18,
+    19,
+    25,
+    26,
+    28,
+    29,
+    36
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "all three wide places saved",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "all three zoomed places saved",
+   "k": 13,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "drawn spots in the middle, wide (3 % of the width)",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "drawn spots in the middle, zoomed (3 % of the width)",
+   "k": 11,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    27,
+    15,
+    18
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 12,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    12,
+    15
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "no wide place over 1 deg off",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "no zoomed place over 1 deg off",
+   "k": 11,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    15,
+    36,
+    18
+   ]
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "group": "normal",
+   "statement": "both pan stops found",
+   "k": 18,
+   "n": 75,
+   "seeds": "0-2,4-6,8-10,12-14,16-18,20-22,24-26,28-30,32-34,36-38,40-42,44-46,48-50,52-54,56-58,60-62,64-66,68-70,72-74,76-78,80-82,84-86,88-90,92-94,96-98",
+   "failed": [
+    0,
+    1,
+    2,
+    4,
+    5,
+    6,
+    8,
+    9,
+    10,
+    12,
+    13,
+    16,
+    18,
+    20,
+    21,
+    22,
+    24,
+    29,
+    30,
+    32,
+    33,
+    36,
+    38,
+    40,
+    41,
+    42,
+    44,
+    45,
+    46,
+    48,
+    49,
+    50,
+    53,
+    54,
+    57,
+    60,
+    62,
+    64,
+    68,
+    69,
+    70,
+    72,
+    74,
+    77,
+    78,
+    80,
+    81,
+    82,
+    84,
+    85,
+    86,
+    88,
+    89,
+    92,
+    93,
+    96,
+    98
+   ]
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "group": "normal",
+   "statement": "endless camera recognized",
+   "k": 25,
+   "n": 25,
+   "seeds": "3,7,11,15,19,23,27,31,35,39,43,47,51,55,59,63,67,71,75,79,83,87,91,95,99",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "both pan stops found",
+   "k": 2,
+   "n": 25,
+   "seeds": "0,6,9,12,18,21,24,30,33,36,42,45,48,54,57,60,66,69,72,78,81,84,90,93,96",
+   "failed": [
+    6,
+    48,
+    69,
+    9,
+    30,
+    72,
+    93,
+    12,
+    33,
+    54,
+    96,
+    36,
+    57,
+    78,
+    18,
+    60,
+    81,
+    24,
+    45,
+    0,
+    21,
+    42,
+    84
+   ]
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "endless camera recognized",
+   "k": 9,
+   "n": 9,
+   "seeds": "3,15,27,39,51,63,75,87,99",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "group": "normal",
+   "statement": "both pan stops found",
+   "k": 17,
+   "n": 75,
+   "seeds": "0-2,4-6,8-10,12-14,16-18,20-22,24-26,28-30,32-34,36-38,40-42,44-46,48-50,52-54,56-58,60-62,64-66,68-70,72-74,76-78,80-82,84-86,88-90,92-94,96-98",
+   "failed": [
+    0,
+    1,
+    2,
+    4,
+    5,
+    6,
+    8,
+    9,
+    10,
+    12,
+    13,
+    14,
+    16,
+    17,
+    18,
+    20,
+    21,
+    22,
+    24,
+    29,
+    30,
+    32,
+    33,
+    36,
+    37,
+    38,
+    40,
+    41,
+    42,
+    44,
+    45,
+    46,
+    48,
+    49,
+    50,
+    53,
+    54,
+    57,
+    60,
+    62,
+    64,
+    68,
+    70,
+    72,
+    74,
+    77,
+    78,
+    81,
+    82,
+    84,
+    85,
+    86,
+    88,
+    89,
+    92,
+    93,
+    96,
+    98
+   ]
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "group": "normal",
+   "statement": "endless camera recognized",
+   "k": 25,
+   "n": 25,
+   "seeds": "3,7,11,15,19,23,27,31,35,39,43,47,51,55,59,63,67,71,75,79,83,87,91,95,99",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "both pan stops found",
+   "k": 3,
+   "n": 25,
+   "seeds": "0,6,9,12,18,21,24,30,33,36,42,45,48,54,57,60,66,69,72,78,81,84,90,93,96",
+   "failed": [
+    6,
+    48,
+    9,
+    30,
+    72,
+    93,
+    12,
+    33,
+    54,
+    96,
+    36,
+    57,
+    78,
+    18,
+    60,
+    81,
+    24,
+    45,
+    0,
+    21,
+    42,
+    84
+   ]
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "endless camera recognized",
+   "k": 9,
+   "n": 9,
+   "seeds": "3,15,27,39,51,63,75,87,99",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "normal",
+   "statement": "PASS",
+   "k": 40,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    5,
+    11,
+    14,
+    20,
+    23,
+    26,
+    32,
+    35,
+    41,
+    47
+   ]
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "normal",
+   "statement": "map finished",
+   "k": 49,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    20
+   ]
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "normal",
+   "statement": "zoom table full",
+   "k": 48,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    20,
+    35
+   ]
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "PASS",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "map finished",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "zoom table full",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "normal",
+   "statement": "PASS",
+   "k": 42,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    2,
+    5,
+    11,
+    20,
+    26,
+    29,
+    35,
+    41
+   ]
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "normal",
+   "statement": "map finished",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "normal",
+   "statement": "zoom table full",
+   "k": 47,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    2,
+    20,
+    41
+   ]
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "PASS",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "map finished",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "zoom table full",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "normal",
+   "statement": "a map has two zoom spots",
+   "k": 40,
+   "n": 49,
+   "seeds": "0-39,41-49",
+   "failed": [
+    0,
+    2,
+    10,
+    15,
+    16,
+    20,
+    22,
+    27,
+    28
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "normal",
+   "statement": "the bad spot is not used",
+   "k": 38,
+   "n": 40,
+   "seeds": "1,3-9,11-14,17-19,21,23-26,29-39,41-49",
+   "failed": [
+    6,
+    26
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "normal",
+   "statement": "the next spot completes the table",
+   "k": 39,
+   "n": 40,
+   "seeds": "1,3-9,11-14,17-19,21,23-26,29-39,41-49",
+   "failed": [
+    17
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "a map has two zoom spots",
+   "k": 13,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": [
+    27,
+    15,
+    24,
+    0
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "the bad spot is not used",
+   "k": 11,
+   "n": 13,
+   "seeds": "3,6,9,12,18,21,30,33,36,39,42,45,48",
+   "failed": [
+    6,
+    30
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "the next spot completes the table",
+   "k": 13,
+   "n": 13,
+   "seeds": "3,6,9,12,18,21,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "normal",
+   "statement": "a map has two zoom spots",
+   "k": 45,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    17,
+    24,
+    26,
+    36,
+    44
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "normal",
+   "statement": "the bad spot is not used",
+   "k": 43,
+   "n": 45,
+   "seeds": "0-16,18-23,25,27-35,37-43,45-49",
+   "failed": [
+    30,
+    48
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "normal",
+   "statement": "the next spot completes the table",
+   "k": 45,
+   "n": 45,
+   "seeds": "0-16,18-23,25,27-35,37-43,45-49",
+   "failed": []
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "a map has two zoom spots",
+   "k": 16,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": [
+    36
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "the bad spot is not used",
+   "k": 15,
+   "n": 16,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,39,42,45,48",
+   "failed": [
+    48
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "the next spot completes the table",
+   "k": 16,
+   "n": 16,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,39,42,45,48",
+   "failed": []
+  }
+ ],
+ "numbers": [
+  {
+   "case": "drives",
+   "name": "careful_error_deg",
+   "median": 0.287,
+   "worst": 1.054,
+   "least": 0.052
+  },
+  {
+   "case": "drives",
+   "name": "fast_error_deg",
+   "median": 1.318,
+   "worst": 2.208,
+   "least": 0.452
+  },
+  {
+   "case": "drives",
+   "name": "map_error_max_deg",
+   "median": 0.527,
+   "worst": 2.183,
+   "least": 0.176
+  },
+  {
+   "case": "drives",
+   "name": "map_error_median_deg",
+   "median": 0.307,
+   "worst": 1.644,
+   "least": 0.089
+  },
+  {
+   "case": "drives",
+   "name": "pulses",
+   "median": 88.0,
+   "worst": 103.0,
+   "least": 73.0
+  },
+  {
+   "case": "drives",
+   "name": "slow_error_deg",
+   "median": 1.482,
+   "worst": 3.539,
+   "least": 0.652
+  },
+  {
+   "case": "follow",
+   "name": "in_view_share",
+   "median": 1.0,
+   "worst": 1.0,
+   "least": 0.704
+  },
+  {
+   "case": "follow",
+   "name": "pulses",
+   "median": 31.0,
+   "worst": 52.0,
+   "least": 20.0
+  },
+  {
+   "case": "home",
+   "name": "home_error_deg",
+   "median": 0.954,
+   "worst": 2.055,
+   "least": 0.123
+  },
+  {
+   "case": "home",
+   "name": "home_seconds",
+   "median": 37.718,
+   "worst": 57.673,
+   "least": 24.659
+  },
+  {
+   "case": "home",
+   "name": "map_error_max_deg",
+   "median": 0.527,
+   "worst": 2.183,
+   "least": 0.176
+  },
+  {
+   "case": "home",
+   "name": "map_error_median_deg",
+   "median": 0.307,
+   "worst": 1.644,
+   "least": 0.089
+  },
+  {
+   "case": "home",
+   "name": "pulses",
+   "median": 56.0,
+   "worst": 67.0,
+   "least": 48.0
+  },
+  {
+   "case": "places",
+   "name": "map_error_max_deg",
+   "median": 0.511,
+   "worst": 1.089,
+   "least": 0.176
+  },
+  {
+   "case": "places",
+   "name": "map_error_median_deg",
+   "median": 0.332,
+   "worst": 0.673,
+   "least": 0.109
+  },
+  {
+   "case": "places",
+   "name": "place_error_deg",
+   "median": 0.575,
+   "worst": 9.82,
+   "least": 0.228
+  },
+  {
+   "case": "places",
+   "name": "place_off_wish_deg",
+   "median": 0.865,
+   "worst": 9.759,
+   "least": 0.385
+  },
+  {
+   "case": "places",
+   "name": "pulses",
+   "median": 100.0,
+   "worst": 118.0,
+   "least": 88.0
+  },
+  {
+   "case": "places",
+   "name": "wide_spot_off_share",
+   "median": 0.006,
+   "worst": 0.021,
+   "least": 0.002
+  },
+  {
+   "case": "places",
+   "name": "zoomed_spot_off_share",
+   "median": 0.02,
+   "worst": 0.689,
+   "least": 0.004
+  },
+  {
+   "case": "range",
+   "name": "pulses",
+   "median": 73.0,
+   "worst": 84.0,
+   "least": 46.0
+  },
+  {
+   "case": "setup",
+   "name": "camera_minutes",
+   "median": 37.785,
+   "worst": 46.847,
+   "least": 20.666
+  },
+  {
+   "case": "setup",
+   "name": "pulses",
+   "median": 725.0,
+   "worst": 903.0,
+   "least": 374.0
+  },
+  {
+   "case": "spots",
+   "name": "pulses",
+   "median": 685.0,
+   "worst": 793.0,
+   "least": 319.0
+  }
+ ],
+ "reasons": {
+  "drives": {
+   "slow drive: off target": 36,
+   "fast drive: off target": 2
+  },
+  "places": {
+   "place at #.#x: the drawn spot was lost while centring on it after the zoom, and the camera had moved; place not saved. T": 8,
+   "place at #.#x: the zoom could not be measured in the image (#.## ln of the zoom are open loop, not measured against the ": 2
+  },
+  "setup": {
+   "setup: targets: #/# reached within #% of the image width (at most # may miss)": 17,
+   "setup: the final drive to the home view ended outside the tolerance (# px, or one smallest step if that is larger)": 6,
+   "setup: the return after the self-check ended outside the tolerance (# px, or one smallest step if that is larger)": 5,
+   "setup: Zoom table incomplete: missing levels #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7. Reason: no measuring spot on the map. N": 2,
+   "setup: Zoom table incomplete: missing levels #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7. Reason: at keyframe # the zoom level #.": 2,
+   "setup: stage home not finished: the start view may be hard to find again (fewer matching details than usual on this map ": 1,
+   "setup: stage zoom not finished": 1,
+   "setup: stage localization not finished": 1
+  },
+  "spots": {
+   "home: the start view may be hard to find again (fewer matching details than usual on this map (## inliers per full overl": 1
+  }
+ },
+ "limits": {},
+ "processors": {
+  "haswell": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  },
+  "no_avx": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX? *FP16 *AVX2? *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  },
+  "no_ipp": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": false,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  },
+  "normal": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  },
+  "numpy_base": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2",
+   "openblas": "Haswell"
+  },
+  "old_cpu": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX? *FP16 *AVX2? *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": false,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2",
+   "openblas": "Katmai"
+  },
+  "prescott": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Katmai"
+  },
+  "threads4": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 4,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  }
+ },
+ "without_effect": [
+  "haswell"
+ ],
+ "left_out": {
+  "demo": "its simulator ignores the seed, all runs are the same run"
+ }
+}
