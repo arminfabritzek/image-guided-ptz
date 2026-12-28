@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 import tape
 
-from image_guided_ptz.geometry import homography_between, intrinsics
+from image_guided_ptz import mapping
+from image_guided_ptz.geometry import homography_between, intrinsics, rotation_world_to_cam
 from image_guided_ptz.mapping import KeyframeMap, optimize_poses
 from image_guided_ptz.places import target_from_pose
 from image_guided_ptz.stages.setup import check_home_view
@@ -85,3 +86,18 @@ def test_built_a_retry_is_not_refused_for_an_object_beside_the_start_view(tmp_pa
                                          "views": [[*p, *p] for p in poses], "pairs": pairs})
     res = check_home_view(m, poses[0])
     assert not [p for p in res["problems"] if "shift against" in p], res["problems"]
+
+
+def test_a_map_that_tears_where_good_matches_are_left_out_is_reported(tmp_path):
+    """fixed in e96a614. The finished map of a real camera tore: eight pairs across the tear matched with up
+    to 193 points, but the map held them 11 to 17 deg apart. They were left out, and nobody was told. Drives
+    across ended up to 18 deg beside their goal and needed a second correction.
+
+    The likely cause is the lens: 49 deg wide instead of the 36 the calibration measured. That explains
+    all pairs with the elevation as it was; the elevation alone leaves three times the error."""
+    m = tape.bare_map(tmp_path / "map", tape.load("map_break"))
+    judge = getattr(mapping, "judge_breaks", None)  # the code before the repair has nothing to call
+    out = judge(m, fixed=1) if judge else {"breaks": [], "cause": None}
+    named = {tuple(b["views"]): b["off_deg"] for b in out["breaks"]}
+    assert min(named.get((43, 57), 0.0), named.get((22, 57), 0.0)) > 10.0, named
+    assert out["cause"] == "lens" and 47.0 < out["lens"]["hfov_deg"] < 50.0, out

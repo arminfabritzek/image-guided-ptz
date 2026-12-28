@@ -86,18 +86,49 @@ def _tracked(rig, model, tmp_path):
 
 def test_the_way_back_stops_at_an_end_stop_and_leaves_it_again(tmp_path):
     """A stop between the camera and the view it drives back to. A pulse of 1 s moves 8.3 deg: from
-    36 deg two whole ones, most of a third, and the fourth stands still at the stop at 60. Nothing
-    more goes into the stop; one pulse of 0.6 s leads 5 deg away from it."""
+    36 deg two whole ones, most of a third, and the fourth stands still at the stop at 60. One short
+    pulse checks that, nothing more goes into the stop; one pulse of 0.6 s leads 5 deg away from it."""
     rig, params, model = _setup(seed=11, start_pan=36.0, backlash_pan_deg=0.4, **STEADY)
     with _tracked(rig, model, tmp_path) as s:
         tr = Tracker(s, model, (0.0, 0.0), s.settled_or_new())
         rows = drive_to(tr, "pan", 60.0, ms_max=1000)
         sent = [(p.pan, p.duration_ms) for p in s.pulses]
     shares = [r["observed_deg"] / r["predicted_deg"] for r in rows[:-1]]
-    assert all(x > 0.6 for x in shares[:-1]) and shares[-1] < 0.2, shares  # far from the limit of 0.4
-    assert [bool(r.get("end_stop")) for r in rows] == [False, False, False, True, False], rows
-    assert sent == [(1, 1000)] * 4 + [(-1, 600)], sent
+    assert all(x > 0.6 for x in shares[:-2]) and max(shares[-2:]) < 0.2, shares  # far from the limit of 0.4
+    assert [bool(r.get("end_stop")) for r in rows] == [False, False, False, True, False, False], rows
+    assert sent == [(1, 1000)] * 4 + [(1, 600), (-1, 600)], sent
     assert rig.sim_camera.true_pose()[0] < params.pan_limits[1] - 3.0
+
+
+@pytest.mark.parametrize("nth", [3, 8, 9])
+def test_one_picture_from_before_the_pulse_is_no_end_of_the_range(tmp_path, monkeypatch, nth):
+    """A stream that hangs shows the view from before the pulse: 10 deg or more were turned, none are seen."""
+    rig, params, model = _setup(seed=11, **STEADY)
+    start, frames, real = rig.sim_camera.true_pose(), [], Session.settled_frame
+
+    def settled(self, *a, **kw):
+        frames.append(real(self, *a, **kw))
+        return frames[-2] if len(frames) == nth else frames[-1]
+
+    monkeypatch.setattr(Session, "settled_frame", settled)
+    rep = run_range(rig, model, axes="pan", sim=True, out=tmp_path)
+    checks = [r["observed_deg"] for sw in rep["sweeps"].values() for r in sw["steps"] if r.get("stop_check")]
+    assert max(checks) > 5.0, checks
+    for end, limit in (("pan_plus", params.pan_limits[1]), ("pan_minus", params.pan_limits[0])):
+        found = rep["summary"][end]
+        assert found["end"] == "stop" and found["limit_deg"] == pytest.approx(limit, abs=2.5), found
+    assert_home(rep["return_home"], rig, start)
+
+
+def test_gear_slack_larger_than_the_model_knows_is_no_end_of_the_range(tmp_path):
+    """The camera was last turned the other way, and its 9 deg of slack take most of the first pulse of 11.4."""
+    rig, params, _ = _setup(seed=11, backlash_pan_deg=9.0, **STEADY)
+    model = _setup(seed=11, backlash_pan_deg=0.4, **STEADY)[2]
+    rig.driver.pulse(pan=-1, duration_ms=1500)
+    rig.clock.sleep(5.0)
+    rep = run_range(rig, model, axes="pan", sim=True, out=tmp_path)
+    plus = rep["sweeps"]["pan_plus"]
+    assert plus["end"] == "stop" and plus["travel_vo_deg"] > 40.0, plus  # the stop is at 60
 
 
 def test_the_guard_against_foreign_movement_rests_only_while_blind(tmp_path, vision):

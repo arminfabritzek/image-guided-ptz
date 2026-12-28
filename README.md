@@ -23,7 +23,9 @@ https://github.com/user-attachments/assets/0e5b01ca-880e-492d-8409-ea02990853b5
 
 ## What's next
 
-- **Maps that improve themselves (0.4.0)**, so the camera finds its way through leaves, snow and light.
+- **The rest of 0.4.0 on a real camera**: the zoom measurement of the setup, zoomed places, following with the map,
+  patrol and Stop passed there; much else that is new ran only on the simulator and on recorded pictures (see Known
+  limits).
 - **Smaller zoom steps for visits and the setup** (creating a place already uses them).
 
 ## Quick start
@@ -86,7 +88,7 @@ cam.no_target()                                  # a frame without the target
 ```
 
 Following starts on the first box, takes over a running patrol or `go_to` visit, ends
-after 10 s without a box and returns home (`follow_started`, `target_lost`,
+after 10 s without a box and returns home (`follow_started`, `target_given_up`, `target_lost`,
 `follow_ended` events). The package never knows what the target is.
 
 ## How it works
@@ -109,6 +111,12 @@ Details: [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-p
 - **Places**: create from a rectangle on the overview, from a camera image or from the current
   view; each place keeps a wide and a zoomed reference image.
 - **Patrol**: per-place interval, optional time window and dwell time; goes home when nothing is due.
+- **Maps that improve themselves** (off by default): ordinary drives and visits add views in another light or
+  weather, and every one of them can be taken back. The gain is small (about 2 more of 100 recorded pictures were
+  found), and it does not bridge the step from autumn to snow. New, not yet tested on a running camera:
+  [docs/map-learning.md](https://github.com/arminfabritzek/image-guided-ptz/blob/main/docs/map-learning.md).
+- **A focus of its own for a place**, for cameras whose autofocus goes for the background (new, so far
+  only tested on the simulator).
 - **Fast drive**: when the caller knows where the camera looks, the whole way is planned at once and
   checked with one look at the end; the careful drive takes over if the picture does not confirm it.
 - **Interfaces**: CLI (`image-guided-ptz`), a local web page (stdlib only, no password, binds to
@@ -125,22 +133,36 @@ Details: [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-p
 ## Known limits
 
 - **Tested on one camera model** (SV3C, 10x zoom) at one site. Other cameras are untested.
-- **Not everything ran on the real camera.** The last test there was on 26 December 2026,
-  with wide views only: fast drives, stopping, the way home and one patrol round. Zoomed places were not repeated in it. Only in the simulator so far:
+- **Not everything ran on the real camera.** 0.3.0 was tested there on 26 December 2026,
+  with wide views only: fast drives, stopping, the way home and one patrol round. An earlier state of 0.4.0 ran
+  there on 27 December: following with the map, places, patrol and Stop passed. The code of 0.4.0 ran there on
+  28 December: the zoom measurement of the setup was repeated (complete up to 3.7x, 21 minutes), five of five visits to
+  zoomed places (1.6x to 2.6x) hit within 1.2 % of the picture width, Stop while driving and while zooming, and the
+  way home. Only in the simulator so far:
   finding the end of the zoom range, the second try after a wrong zoom, refusing a place that drifted
   away or cannot show its spot, not steering on a wrong match after the zoom, maps all the way round, and
   gear slack at the start of a session. The final rule for the start view was checked on recorded maps.
+  New in 0.4.0 and not checked one by one on a real camera:
+  - following with a known start (`start=`) and with `lead=True`;
+  - the fast way home after following;
+  - the second look, with one more short pulse, before an end stop is reported;
+  - refusing zoom matches that contradict the pulse, and more than one extra zoom level in the setup (one ran);
+  - repeating a zoom level, or an extra row, that ended in an end stop;
+  - leaving out zoom-stage pulses that an end stop cut short;
+  - the report of a torn map at the end of the setup;
+  - a focus of its own for a place, including how a camera reports its lens and its autofocus;
+  - map learning, which was checked with recorded pictures of real cameras, but never on a running one.
 - **Daylight only.** Matching fails below a mean brightness of about 40; sessions stop at 25.
 - **Weather.** Heavy rain or snow can make the final zoom check fail (one miss in five visits
   during snowfall).
 - **Zoomed places are slower and less certain.** Wide places took about 40 s per visit,
-  zoomed places (2-3x) 55-90 s. Zoom relies on the zoom table measured during setup.
+  zoomed places (2-3x) 55-90 s, on 28 December 65-139 s (1.6-2.6x). Zoom relies on the zoom table measured during setup.
   Above about 4x, saving a place can be refused (in the simulator about one in fourteen at 5.7x); a second
   or third try usually works. About 1 in 100 places saved there kept a zoom that was 10-40 % wrong.
 - **Needs OpenCV 5.1 or newer** (`opencv-python-headless>=5.1,<6`); the tests are not run with OpenCV 4.
 - **Simulator tests pass on macOS arm64, Linux arm64 and Linux x86_64.** The badge above stands for Linux;
-  every pull request is tested on macOS as well when GitHub has a Mac free, in [its own workflow](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/macos.yml). Failed tests in 0.3.0, by
-  end-stop model (OpenCV 5.1.0):
+  every pull request is tested on macOS as well when GitHub has a Mac free, in [its own workflow](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/macos.yml). Failed tests in 0.4.0, by
+  end-stop model (OpenCV 5.1.0; the row of Linux arm64 is from an earlier state of it):
 
   | Platform | camera | motor |
   |---|---|---|
@@ -149,18 +171,19 @@ Details: [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-p
   | Linux x86_64 (Ryzen desktop) | 0 | 0 |
 
   Rounding differs between processors, and the simulator turns that into slightly different runs. With
-  other image noise, 1 of 32 simulated setups on x86_64 ended without the 3.8x row of the zoom table; the
+  other image noise (0.3.0), 1 of 32 simulated setups on x86_64 ended without the 3.8x row of the zoom table; the
   setup says so and `--redo-zoom` repeats the measurement. Real-camera setups so far were driven from a
   Mac, drives and patrols also from Linux x86_64. A Raspberry Pi with a real camera is untested.
 - **Plain views.** A plain wall gives no localization; the camera then does not move on a guess
   and may stop short of a target there.
 - **A map can be bent without anybody being told.** In a map of the real camera two neighbouring parts were joined
   about 10 deg wrong. The first move across that zone ended up to 18 deg off; the picture then corrected it, and
-  every drive arrived. A new setup may help. 0.4.0 is to find and repair this.
+  every drive arrived. A new setup may help. The end of the setup names it; it is not repaired.
 - **Corrections at about 4x zoom can take longer** on a camera that does not turn slower when zoomed in: its tilt speed
   is measured only roughly there. Seen in the simulator only.
 - **Setup takes 40-80 minutes** of camera time; the zoom part measures one level per chunk.
-- **The map is not updated yet.** It survived one night and a change of light, not seasons.
+- **The map stays as the setup made it, unless you switch learning on.** It survived one night and a change of
+  light, not seasons. Learning adds little and does not bridge the step from autumn to snow: then make a new setup.
   Repetitive structure (railings, fences) can misplace single keyframes.
 
 ## Development
@@ -176,8 +199,9 @@ A source checkout keeps `data/`, `reports/` and `.env` inside the checkout (`.en
 ## Documentation
 
 - [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-ptz/blob/main/docs/how-it-works.md): motion, vision, setup stages, places, safety, files
+- [docs/map-learning.md](https://github.com/arminfabritzek/image-guided-ptz/blob/main/docs/map-learning.md): maps that improve themselves, API and rules
 - [docs/decisions.md](https://github.com/arminfabritzek/image-guided-ptz/blob/main/docs/decisions.md): decisions and the measurements behind them
-- [docs/roadmap.md](https://github.com/arminfabritzek/image-guided-ptz/blob/main/docs/roadmap.md): maps across seasons, faster setup and more
+- [docs/roadmap.md](https://github.com/arminfabritzek/image-guided-ptz/blob/main/docs/roadmap.md): what is still open, faster setup and more
 - [CHANGELOG.md](https://github.com/arminfabritzek/image-guided-ptz/blob/main/CHANGELOG.md): what changed in each version
 
 ## License

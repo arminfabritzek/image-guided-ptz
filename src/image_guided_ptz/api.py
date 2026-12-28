@@ -38,13 +38,16 @@ next pulse raises and the camera is stopped and driven home.
 from __future__ import annotations
 
 import contextlib
+import math
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import cv2
 
+from image_guided_ptz.focus import FocusError, PlaceFocus, peaking, valid_rect
 from image_guided_ptz.follow import FollowConfig, Follower, FollowState, Observation, TargetSlot
 from image_guided_ptz.safety import describe_exception
 from image_guided_ptz.session import SafetyAbort
@@ -63,13 +66,17 @@ from image_guided_ptz.stages.places import (
     Patrol,
     PatrolConfig,
     PlaceRunner,
+    WIDE_STOP_NOISE_SCALE,
     VisitHold,
     log_localization,
     zoom_rounding_note,
 )
 
 VISIT_EVENTS = ("visit",)
-FOLLOW_EVENTS = ("follow_started", "target_lost", "follow_ended")
+FOCUS_EVENTS = ("autofocus_unconfirmed",)
+FOLLOW_ANY_ZOOM = 100.0  # beyond every camera: asks whether the zoom table sets a limit at all
+FOLLOW_EVENTS = ("follow_started", "target_given_up", "target_lost", "follow_ended")
+LEARN_EVENTS = ("map_learned",)
 # a localized view up to this zoom is trusted as the start zoom of following (as current_pose)
 FOLLOW_TRUSTED_LOC_ZOOM = 1.3
 
@@ -92,6 +99,8 @@ class PlaceController:
         if not (self.data_dir / "map" / "map.json").exists():
             raise FileNotFoundError(f"{self.data_dir} holds no setup map (run image-guided-ptz setup first)")
         self.runner = PlaceRunner(self.data_dir)
+        self.runner.on_event = self._emit
+        self.runner.learning.listener = self._emit
         self.store = PlaceStore(self.data_dir)
         self._rig = rig
         self._sim = sim
@@ -113,6 +122,45 @@ class PlaceController:
         self.status: dict[str, Any] = {"state": "idle"}
         self.last_visit: dict[str, Any] | None = None
         self.last_patrol: dict[str, Any] | None = None
+
+    # -------------------------------------------- automatic map improvement
+    # docs/map-learning.md describes the results
+    def map_learning(self) -> dict[str, Any]:
+        """What the map learned by itself, when and why. Never waits for a drive."""
+        state = self.runner.learning.state()
+        there = {e["id"] for e in state["learned"]}
+        state["places"] = [{"slug": p.slug, "name": p.name, "view": p.learned_view, "taken_back": p.learned_view not in there}
+                           for p in self.store.load() if p.learned_view]
+        return state
+
+    def set_map_learning(self, on: bool) -> dict[str, Any]:
+        """Switch learning, and the use of what was learned, on or off (kept on disk)."""
+        self.runner.learning.set_enabled(bool(on))
+        return self.map_learning()
+
+    def undo_learned(self, entry_id: str) -> list[dict[str, Any]]:
+        """Take one entry back; KeyError if unknown. No other entry rests on it."""
+        return self.runner.learning.undo(entry_id)
+
+    def undo_all_learned(self) -> list[dict[str, Any]]:
+        """Back to the map as the setup made it."""
+        return self.runner.learning.undo_all()
+
+    def learned_image(self, entry_id: str) -> Path:
+        return self.runner.learning.image(entry_id)
+
+    def map_areas(self) -> list[dict[str, Any]]:
+        """Areas the map cannot locate: "gap" (may be filled) or "not_locatable" (plain)."""
+        return self.runner.learning.areas()
+
+    def fill_gaps(self, max_seconds: float = 300.0) -> dict[str, Any]:
+        """Drive to the marked gaps, take overlapping pictures on the way, go home. Blocks."""
+        from image_guided_ptz.stages.gaps import fill_gaps
+
+        if not self.runner.learning.state()["enabled"]:
+            raise RuntimeError("map learning is switched off")
+        with self._exclusive("fill map gaps"):
+            return fill_gaps(self.runner, self.rig, max_seconds=float(max_seconds), cancel_event=self._cancel)
 
     # ------------------------------------------------------------ plumbing
     @property
@@ -149,7 +197,12 @@ class PlaceController:
         "follow_ended" (stopped or another end, with ``reason``: "safety" with ``error``
         when a safety stop left the camera stopped where it was, "interrupted",
         "error", ...); every following run ends with exactly one of the two; each has
-        ``event`` set."""
+        ``event`` set. "target_given_up" (with ``reason``) comes when following is over
+        and the drive home begins; boxes sent from then on are not used.
+        "autofocus_unconfirmed" (with ``commands``, their number) comes once when a camera
+        accepted "autofocus on" several times after a place with a focus of its own and never
+        reported that it is on: from then on the command counts, and
+        :attr:`focus_held_or_owed` no longer waits for the camera."""
         self._listeners.append((fn, tuple(events)))
 
     def remove_listener(self, fn: Callable[[dict[str, Any]], None]) -> None:
@@ -184,6 +237,7 @@ class PlaceController:
             d["last_ok"] = st["last_ok"].get(p.slug)
             d["counts"] = st["counts"].get(p.slug)
             d["zoom_blocked"] = self.runner.zoom_blocked(p)
+            d["focus_note"] = self.runner.focus_history.stopped(p.slug) if p.focus else None
             d["zoom_note"] = zoom_rounding_note((p.requested or {}).get("zoom"), p.zoom)
             out.append(d)
         return out
@@ -290,6 +344,54 @@ class PlaceController:
         self._emit(ev)
         return ev
 
+    # ---------------------------------------------------------------- focus
+    def find_focus(self, name: str, rect: tuple[float, float, float, float]) -> dict[str, Any]:
+        """Give a place a focus of its own (blocking, about two minutes). ``rect``: what has
+        to be sharp there, in fractions of the place's picture. The camera drives to the
+        place, moves the focus once through its range, stores where ``rect`` is sharpest
+        and stays, for :meth:`nudge_focus`. Every visit then sets this focus; before the
+        camera drives on, the autofocus is switched back on. Raises
+        :class:`~image_guided_ptz.focus.FocusError` for a camera without focus control."""
+        place, rect = self.store.get(name), valid_rect(rect)
+        with self._exclusive(f"focusing {place.slug}"):
+            self.runner._lens(self.rig, None)  # no drive for a camera that cannot do it
+            res = self.runner.visit(self.rig, replace(place, focus=None), cancel_event=self._cancel, save_frame=False)
+            if not res.get("hit"):
+                raise FocusError(f"the camera did not reach {place.name!r}: {res.get('error') or 'view not found'}")
+            return self.runner.find_focus(self.rig, place, rect, self._cancel)
+
+    def nudge_focus(self, name: str, direction: int) -> dict[str, Any]:
+        """F+ (1) or F- (-1) at the place whose focus is held; the result is stored."""
+        place = self.store.get(name)
+        with self._exclusive(f"focusing {place.slug}"):
+            if self.runner.focus_at != place.slug or not place.focus:
+                raise ValueError(f"the camera does not hold the focus of {place.name!r}; visit the place first")
+            focus = self.runner._lens(self.rig, self._cancel).nudge(PlaceFocus.from_dict(place.focus), direction)
+            self.runner.save_focus(place, focus)
+            return focus.to_dict()
+
+    def clear_focus(self, name: str) -> None:
+        """The place uses the autofocus again."""
+        place = self.store.get(name)
+        with self._exclusive(f"focusing {place.slug}"):
+            self.runner.save_focus(place, None)
+            if self.runner.focus_at in (place.slug, None):  # None: maybe owed since an earlier program
+                self.runner.release_focus(self.rig)
+
+    @property
+    def focus_held_or_owed(self) -> bool:
+        """The autofocus is off now, or not confirmed to be back; see
+        :attr:`image_guided_ptz.stages.places.PlaceRunner.focus_held_or_owed`."""
+        return self.runner.focus_held_or_owed
+
+    def live_picture(self, *, focus_peaking: bool = False) -> Any:
+        """What the camera shows now (numpy BGR), while it does not drive; with
+        ``focus_peaking`` in grey with the sharp edges coloured."""
+        if self.busy and self.status.get("state") not in ("dwelling", "waiting_at_home"):
+            raise Busy(f"camera busy ({self.status.get('state')})")
+        image = self.rig.frames.read().image
+        return peaking(image) if focus_peaking else image
+
     def go_to_pose(self, pan: float, tilt: float, *, start: tuple[float, float],
                    tolerance_deg: float = 2.0) -> dict[str, Any]:
         """Fast drive to a direction of the map at the widest zoom, without saving a place.
@@ -314,9 +416,17 @@ class PlaceController:
 
     def expect_pose(self, pan: float, tilt: float, zoom: float = 1.0) -> None:
         """Tell the controller where the camera was last seen (for example by another
-        controller on the same setup). The next action looks there first; the picture
-        decides, so a wrong hint only costs time."""
+        controller on the same setup). Drives look there first and let the picture decide,
+        so for them a wrong direction only costs time. Following does not check: it takes
+        ``zoom`` and ``tilt`` as they are and sizes its pulses by them, so a wrong zoom makes
+        it overshoot or crawl. Give only a zoom you are sure of, else call
+        :meth:`forget_pose`."""
         self.runner._remember_pose(float(pan), float(tilt), float(zoom), "caller")
+
+    def forget_pose(self) -> None:
+        """The camera may have been moved by somebody else: forget where it looked. The
+        next action finds out from the picture."""
+        self.runner.forget_pose()
 
     def drive_progress(self) -> dict[str, Any] | None:
         """During a drive, once its start is located: where the camera should be by
@@ -343,7 +453,8 @@ class PlaceController:
         ``near`` (pan, tilt): look around there first, on the whole map only if nothing
         matches well - about 15 times faster when the hint is right. ``near_only``: never
         on the whole map. Such a match can be weak (see ``inliers``): trust it only when a
-        second frame agrees or another measurement led there."""
+        second frame agrees or another measurement led there. ``measure`` ends a held
+        focus of a place: the scenery needs the autofocus."""
         if measure and not self.busy:
             with self._exclusive("measuring the pose"):
                 return self.runner.current_pose(self.rig, near, near_only)
@@ -392,14 +503,34 @@ class PlaceController:
 
     # ------------------------------------------------------------ following
     def follow(self, box: tuple[float, float, float, float], frame_shape: tuple[int, ...],
-               target_size: float) -> dict[str, Any]:
+               target_size: float, *, age_s: float | None = None,
+               start: tuple[float, float, float] | None = None) -> dict[str, Any]:
         """One box per analysed frame: ``box`` = (x0, y0, x1, y1) in pixels of a frame of
         ``frame_shape`` (height, width[, channels]); ``target_size`` = wanted box area as
         a fraction of the frame area. Never blocks. Returns ``accepted`` and ``state``:
         "following" (started or running), "patrol" (the patrol hands the camera over
         within about a second), "visit" (a ``go_to`` visit hands it over at its next
-        pulse) or, not accepted, the reason (another action owns the camera)."""
-        obs = Observation.from_box(box, frame_shape, target_size, self.rig.clock.now())
+        pulse) or, not accepted, the reason: "busy" (another action owns the camera) or
+        "old" (the picture is older than ``follow_config.start_within_s``).
+
+        ``age_s``: how old the picture is now (stream delay and analysis). Pictures taken
+        before the camera stood still are then left out exactly; without it the box counts
+        as seen when it arrives.
+
+        ``start`` (pan, tilt, zoom): where the still camera looks now, known to the caller.
+        If this box starts following, the camera is not watched for two seconds first and
+        the map is not searched. The zoom must be right, see :meth:`expect_pose`. Ignored
+        while following, or when a patrol or visit hands the camera over."""
+        now = self.rig.clock.now()
+        if age_s is not None and not (math.isfinite(float(age_s)) and float(age_s) >= 0.0):
+            raise ValueError(f"age_s must be a number of seconds, 0 or more, not {age_s!r}")
+        if start is not None:
+            start = (float(start[0]), float(start[1]), float(start[2]))
+            if not all(math.isfinite(v) for v in start) or start[2] < WIDE_STOP_NOISE_SCALE:
+                raise ValueError(f"start is (pan, tilt, zoom) with zoom 1 at the widest view, not {start!r}")
+        obs = Observation.from_box(box, frame_shape, target_size, now - float(age_s or 0.0))
+        if now - obs.t > self.follow_config.start_within_s:
+            return {"accepted": False, "state": "old", "reason": f"the picture is {now - obs.t:.1f} s old"}
         with self._follow_start:
             t = self._follow_thread
             if (t is not None and t.is_alive()) or (self.busy and self.status.get("state") == "following"
@@ -415,7 +546,7 @@ class PlaceController:
             if self.busy:
                 return {"accepted": False, "state": "busy", "reason": f"camera busy ({self.status.get('state')})"}
             self._target.put(obs)
-            self._follow_thread = threading.Thread(target=self._follow_alone, name="ptz-follow", daemon=True)
+            self._follow_thread = threading.Thread(target=self._follow_alone, args=(start,), name="ptz-follow", daemon=True)
             self._follow_thread.start()
         return {"accepted": True, "state": "following"}
 
@@ -452,11 +583,11 @@ class PlaceController:
         self._follow_end_sent = True
         self._emit({"event": event, **res})
 
-    def _follow_alone(self) -> None:
+    def _follow_alone(self, start: tuple[float, float, float] | None = None) -> None:
         self._follow_end_sent = False
         try:
             with self._exclusive("following"):
-                self._run_follow()
+                self._run_follow(start)
         except KeyboardInterrupt:  # close() / immediate stop: the camera was stopped where it was
             if not self._follow_end_sent:
                 self._end_follow({"reason": "interrupted"})
@@ -464,23 +595,35 @@ class PlaceController:
             if not self._follow_end_sent:
                 self._end_follow({"reason": "error", "error": f"{type(exc).__name__}: {exc}"})
 
-    def _run_follow(self) -> dict[str, Any]:
+    def _run_follow(self, begin: tuple[float, float, float] | None = None) -> dict[str, Any]:
         """Follow until the target is lost or following is stopped, then go home.
-        The caller holds the camera (``_exclusive`` or the patrol)."""
+        The caller holds the camera (``_exclusive`` or the patrol). ``begin``: where the
+        still camera looks (pan, tilt, zoom), if known."""
         from image_guided_ptz.control import zoom_to_stop
         from image_guided_ptz.mapping import localize
 
         runner, rig, cfg = self.runner, self.rig, self.follow_config
         self._follow_stop.clear()
         self._follow_end_sent = False
-        self._emit({"event": "follow_started"})
+        # with an incomplete zoom table following zooms in only as far as was measured
+        limit = runner.model.zoom_blocked_reason(FOLLOW_ANY_ZOOM)
+        self._emit({"event": "follow_started", **({"zoom_max": runner.zoom_max, "zoom_limited": limit} if limit else {})})
+        home_from: tuple[float, float, float] | None = None
         try:
-            with runner._session(rig, "follow", home_fn=None, cancel_event=self._cancel) as s:
+            with runner._session(rig, "follow", home_fn=None, cancel_event=self._cancel,
+                                 known_start=begin is not None) as s:
                 state = FollowState(tilt=runner.model.tilt_offset_deg, zoom_max=runner.zoom_max)
                 lp, ho = runner.last_pose, runner.handover
                 runner.handover = None
-                if lp and lp.get("zoom") and lp.get("tilt") is not None:
+                still_since = None
+                if begin is not None:
+                    state.pan, state.tilt, state.zoom = begin[0], begin[1], max(1.0, begin[2])
+                    state.pose_known = True
+                    still_since = rig.clock.now() - cfg.start_within_s  # the box that started it counts
+                elif lp and lp.get("zoom") and lp.get("tilt") is not None:
                     state.zoom, state.tilt = float(lp["zoom"]), float(lp["tilt"])
+                    if lp.get("pan") is not None:
+                        state.pan, state.pose_known = float(lp["pan"]), True
                 elif ho and ho.get("zoom"):  # a visit taken over on its way: the zoom it measured last
                     state.zoom, state.tilt = max(1.0, float(ho["zoom"])), float(ho.get("tilt") or state.tilt)
                 else:
@@ -488,12 +631,17 @@ class PlaceController:
                     log_localization(s, "follow:start", loc)
                     if loc.success and (loc.zoom or 1.0) <= FOLLOW_TRUSTED_LOC_ZOOM:
                         state.zoom, state.tilt = max(1.0, float(loc.zoom or 1.0)), float(loc.tilt)
-                if state.zoom is None:
+                        state.pan, state.pose_known = float(loc.pan), True
+                if state.zoom is None or (limit and runner.model.zoom_blocked_reason(state.zoom)):
                     # zoom unknown: pulses sized for the wide view would overshoot by the zoom
-                    # factor. Zoom out first (the target stays in view, the zoom is known)
+                    # factor. Zoom out first (the target stays in view, the zoom is known).
+                    # The same beyond what an incomplete zoom table covers
                     zoom_to_stop(s, -1)
                     state.zoom = 1.0
-                res = Follower(s, runner.model, self._target, cfg, state=state, stop_event=self._follow_stop).run()
+                res = Follower(s, runner.model, self._target, cfg, state=state, stop_event=self._follow_stop,
+                               still_since=still_since).run()
+                if state.pose_known and state.zoom is not None:
+                    home_from = (state.pan, state.tilt, state.zoom)
         except SafetyAbort as exc:
             # the camera stays stopped where it is (no drive home); the listeners still
             # learn that following ended and why, whoever runs it (alone, go_to, patrol)
@@ -511,8 +659,9 @@ class PlaceController:
         runner.last_pose = None  # the camera moved; the return home measures it again
         self._target.clear()
         event = "target_lost" if res["reason"] == "target lost" else "follow_ended"
+        self._emit({"event": "target_given_up", **res})
         try:
-            res["home"] = runner.go_home(rig, cancel_event=self._cancel)
+            res["home"] = runner.go_home_from(rig, home_from if cfg.fast_home else None, cancel_event=self._cancel)
         except BaseException as exc:  # the way home stopped (safety, stop request): still tell the listeners
             self._end_follow({**res, "home": None, "home_error": describe_exception(exc)}, event)
             raise
@@ -526,8 +675,10 @@ class PlaceController:
         if t is not None and t is not threading.current_thread():
             self._cancel.set()
             t.join(180)
+        self.runner.learning.flush(10.0)
         if self._rig is not None:
             try:
+                self.runner.release_focus(self._rig)
                 self._rig.driver.stop()
             finally:
                 self._rig.close()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -123,4 +124,6 @@ def test_a_weak_match_still_tells_the_zoom(tmp_path, monkeypatch):
     s = tape.TapeSession(rec["looks"], stop_after=1)  # taken over before the second pulse
     with pytest.raises(Preempted):
         runner._wide_start(s)
-    assert s.zoom_estimate == pytest.approx(rec["start"]["zoom"] * rec["looks"][0]["scale"])
+    # the first pulse is not looked at: from the start zoom the estimate follows by calculation
+    by_model = math.exp(runner.model.zoom.ln_change(-1, s.sent[0][2]))
+    assert s.zoom_estimate == pytest.approx(rec["start"]["zoom"] * by_model)

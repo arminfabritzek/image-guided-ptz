@@ -4,7 +4,8 @@ Copied from WatchMyBirds ``camera/ptz_client.py`` (Apache-2.0, see NOTICE)
 and reduced on purpose. Removed because they are dangerous on the SV3C or
 would change state that another controller relies on: RelativeMove (runs to the
 end stop), AbsoluteMove, presets (set/remove/goto), SetHomePosition, focus
-moves and autofocus/imaging settings. Added: ContinuousMove without the
+moves and autofocus/imaging settings (the focus of a place has its own client,
+``onvif_focus.py``, created only when a place asks for it). Added: ContinuousMove without the
 built-in sleep (the driver owns timing), optional ONVIF ``Timeout`` field,
 stream-URI and profile listing.
 """

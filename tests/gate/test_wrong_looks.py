@@ -8,11 +8,14 @@ end stop that is not there."""
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from image_guided_ptz import geometry as geo
-from image_guided_ptz.control import move_by, return_home, return_tolerance_px, visual_align, zoom_to_stop
+from image_guided_ptz.control import _sure, move_by, return_home, return_tolerance_px, visual_align, zoom_to_stop
 from image_guided_ptz.mapping import KeyframeMap, localize
 from image_guided_ptz.places import PlaceStore, target_from_pose
 from image_guided_ptz.session import Session
@@ -37,7 +40,7 @@ def _session(rig, tmp_path, **kw):
 # ------------------------------------------------------------------ one search in the map
 @pytest.mark.parametrize("turned, found", [
     (4.0, True), (12.0, False), (-12.0, False), (90.0, False),
-    pytest.param(178.0, False, marks=pytest.mark.xfail(strict=True, reason=UPSIDE_DOWN)),
+    pytest.param(178.0, False, marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=UPSIDE_DOWN)),
 ])
 def test_a_turned_match_is_no_place(sim_map, vision, turned, found):  # noqa: F811
     """A camera on a pole does not roll: more than 8 deg is a wrong match."""
@@ -105,6 +108,82 @@ def test_a_wrong_match_while_aligning_is_corrected_by_the_next_look(sim_map, tmp
     assert res["status"] in ("aligned", "quantized") and off <= promised_deg, (off, promised_deg, res["status"])
 
 
+def test_one_picture_from_before_the_pulse_is_no_end_stop(sim_map, tmp_path, monkeypatch):  # noqa: F811
+    """A large pulse, and the picture after it is the one from before. The next one shows the truth."""
+    rig = _rig(start_pan=9.0)
+    p = rig.sim_camera.params
+    reference = rig.sim_camera.world.render(0.0, -8.0, 1.0)
+    with _session(rig, tmp_path) as s:
+        s.pulse(pan=-1, duration_ms=300)  # the gears are engaged to the left
+        s.settled_frame()
+        left = rig.sim_camera.true_pose()[0]
+        assert left > 4.0
+        real, seen = s.aligner.align, []
+
+        def align(ref, image, **kw):
+            # the picture itself, not a match moved by the way back: that would also hold by how much
+            # the pulse missed its goal, and with 2 deg of it the axis seems to have moved
+            seen.append(image)
+            return real(ref, seen[0] if len(seen) == 2 else image, **kw)
+
+        monkeypatch.setattr(s.aligner, "align", align)
+        res = visual_align(s, reference, sim_map[1], focal_px=p.focal_wide, tilt_deg=-8.0)
+        assert not any(e["event"] == "end_stop_suspected" for e in s.events)
+    assert not res["end_stop"] and res["history"][1]["second_picture"], res
+    assert res["status"] in ("aligned", "quantized") and abs(rig.sim_camera.true_pose()[0]) < 1.5, res
+
+
+def test_a_wrong_match_with_few_points_does_not_steer(sim_map, tmp_path, vision):  # noqa: F811
+    """Nine points say the camera stands on the other side. The next picture does not: no pulse the wrong way."""
+    rig = _rig(start_pan=4.0)
+    reference = rig.sim_camera.world.render(0.0, -8.0, 1.0)
+    with _session(rig, tmp_path) as s:
+        s.settled_frame()
+        vision.on("align", nth=1, ref_near=(0.0, -8.0, 0.1)).wrong(pan=-12.0, inliers=9)
+        res = visual_align(s, reference, sim_map[1], focal_px=rig.sim_camera.params.focal_wide, tilt_deg=-8.0)
+        assert s.pulses[0].pan < 0
+    assert res["status"] in ("aligned", "quantized"), res
+
+
+def test_two_wrong_matches_with_few_points_that_differ_move_nothing(sim_map, tmp_path, vision):  # noqa: F811
+    rig = _rig(start_pan=4.0)
+    reference = rig.sim_camera.world.render(0.0, -8.0, 1.0)
+    with _session(rig, tmp_path) as s:
+        s.settled_frame()
+        vision.on("align", nth=1, ref_near=(0.0, -8.0, 0.1)).wrong(pan=-12.0, inliers=9)
+        vision.on("align", nth=2, ref_near=(0.0, -8.0, 0.1)).wrong(pan=5.0, inliers=11)
+        res = visual_align(s, reference, sim_map[1], focal_px=rig.sim_camera.params.focal_wide, tilt_deg=-8.0)
+        assert not s.pulses
+    assert res["status"] == "lost" and "9 points" in res["last_reason"], res
+
+
+@dataclass
+class Match:
+    success: bool
+    pixel_dx: float
+    pixel_dy: float
+    scale: float
+    inliers: int
+    reason: str = ""
+
+
+@pytest.mark.parametrize("points, again, sure", [
+    (25, None, True), (24, (0.0, 1.0, 9), True), (24, None, False),  # None: the second look finds nothing
+    (9, (12.0, 1.0, 9), True), (9, (12.1, 1.0, 9), False),  # 0.03 of 400 px
+    (9, (0.0, math.exp(0.099), 9), True), (9, (0.0, math.exp(0.101), 9), False),
+    (9, (90.0, 1.0, 25), True),  # a strong second look counts itself
+])
+def test_when_a_match_with_few_points_counts(points, again, sure):
+    def match(dx, scale, inliers, ok=True):
+        return Match(ok, dx, 0.0, scale, inliers)
+
+    second = match(*again) if again else match(0.0, 1.0, 0, ok=False)
+    s = SimpleNamespace(read=lambda: SimpleNamespace(image=np.zeros((224, 400, 3), np.uint8)), log=lambda *_a, **_k: None,
+                        aligner=SimpleNamespace(align=lambda *_a, **_k: second))
+    r = _sure(s, None, match(0.0, 1.0, points))
+    assert r.success is sure and (not sure or r.pixel_dx == (90.0 if second.inliers == 25 else 0.0))
+
+
 @pytest.mark.parametrize("inliers, good", [(8, True), (7, False)])
 def test_a_match_needs_eight_inliers(vision, inliers, good):
     """The least a match may have. At high zoom true ones have no more."""
@@ -135,27 +214,42 @@ def test_an_end_stop_is_left_again_by_one_pulse_back(tmp_path):
     assert len(tilts) >= 3 and set(tilts[:-1]) == {1} and tilts[-1] == -1, tilts
 
 
-@pytest.mark.parametrize("nth", [2, (1, 2)])
-def test_a_wrong_match_that_shows_no_movement_ends_the_drive_early_but_safely(tmp_path, nth):
-    """The picture seems to stand still although the camera turned: taken for an end stop (0.3.0
-    decides after one such look). What must hold: no more than one pulse back follows, the camera
-    stays on its way, and the caller is told."""
+def _drive_with_still_looks(tmp_path, *nth):
+    """60 deg of pan, up to the stop; the nth comparisons seem to show no movement."""
     rig = _rig(speed_noise=0.0, duration_jitter_s=0.0)
-    model = _true_model(rig.sim_camera.params)
     with _session(rig, tmp_path) as s:
         s.settled_frame()
         real, calls = s.aligner.align, []
 
         def stands_still(ref, cur, **kw):
             calls.append(1)
-            return real(ref, ref, **kw) if len(calls) in (nth if isinstance(nth, tuple) else (nth,)) else real(ref, cur, **kw)
+            return real(ref, ref, **kw) if len(calls) in nth else real(ref, cur, **kw)
 
         s.aligner.align = stands_still
-        res = move_by(s, model, 60.0, 0.0)
+        res = move_by(s, _true_model(rig.sim_camera.params), 60.0, 0.0)
         pans = [1 if p.pan > 0 else -1 for p in s.pulses]
+    return res, pans, rig.sim_camera.true_pose()[0]
+
+
+@pytest.mark.parametrize("nth", [2, 3])
+def test_one_wrong_match_that_shows_no_movement_does_not_end_the_drive(tmp_path, nth):
+    """The picture seems to stand still although the camera turned. Two more pictures of the same
+    view show the way it came: no end stop, no pulse more, and the drive arrives."""
+    res, pans, pan = _drive_with_still_looks(tmp_path, nth)
+    assert res["stalled"] == {} and pans == [1] * 5, res
+    assert sum("stall_check" in c for c in res["chunks"]) == 1
+    assert pan == pytest.approx(60.0, abs=1.5)
+
+
+@pytest.mark.parametrize("nth, stays_below", [((1, 2), 60.0), ((2, 3), 60.0), ((2, 3, 4), 35.0)])
+def test_repeated_wrong_matches_without_movement_end_the_drive_but_safely(tmp_path, nth, stays_below):
+    """They cost way: the first look of a session is taken for gear slack and driven again, up to
+    the real stop; when also the short pulse of the check seems to stand still, it is a stop at once.
+    What must hold: one pulse back is the last one, and the caller is told."""
+    res, pans, pan = _drive_with_still_looks(tmp_path, *nth)
     assert res["stalled"] == {"pan": 1}, res
     assert pans.count(-1) == 1 and pans[-1] == -1, pans
-    assert 0.0 < rig.sim_camera.true_pose()[0] < 60.0
+    assert 0.0 < pan < stays_below
 
 
 def test_true_matches_with_eight_inliers_are_no_end_stop(tmp_path, vision):

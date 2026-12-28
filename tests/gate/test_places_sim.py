@@ -214,11 +214,12 @@ def test_an_incomplete_zoom_table_blocks_zoomed_places_only(place_dir):
     model = MotionModel.load(cal)
     model.notes["zoom_table"] = {"complete": False, "valid_up_to": 2.2, "missing": [3.8],
                                  "reason": "all 3 measuring spots visited had an unsteady image centre"}
+    rig = _rig(start_pan=14.0, start_tilt=-14.0, start_zoom=2.5)
+    # a place from before the table became incomplete; now it would not be saved
+    PlaceRunner(place_dir).create_here(rig, "Mast", interval_s=60.0)
     model.save(cal)
     runner = PlaceRunner(place_dir)
     m = runner.m
-    rig = _rig(start_pan=14.0, start_tilt=-14.0, start_zoom=2.5)
-    runner.create_here(rig, "Mast", interval_s=60.0)
     zoomed = PlaceStore(place_dir).get("mast")
     kf = m.keyframes[-1]
     runner.create(rig, "Weite", target_from_pose(m, kf.pan, kf.tilt, 1.0), dwell_s=0.0, interval_s=60.0)
@@ -448,6 +449,46 @@ def test_the_zoom_loop_ignores_a_match_that_zooms_the_other_way(tmp_path, monkey
             assert zoom == pytest.approx(true_zoom, rel=0.05), (loop["zoom"], true_zoom)
     finally:
         ctl.close()
+
+
+def _scripted_zoom(target, script):
+    """The closed zoom loop on a session whose matches are given: per pulse the zoom the
+    match with the wide view says and the change against the picture before (None: no match)."""
+    from types import SimpleNamespace as NS
+
+    from image_guided_ptz.motion_model import MotionModel
+    from image_guided_ptz.stages.places import zoom_closed_loop
+
+    def match(scale):
+        return NS(success=scale is not None, scale=scale, rotation_deg=0.0, quality=0.9, inliers=60)
+
+    wide, n = NS(image="wide"), {"pulse": -1}
+
+    def align(ref, image, **kw):
+        if n["pulse"] < 0:
+            return match(1.0)
+        return match(script[n["pulse"]][0 if ref == "wide" else 1])
+
+    session = NS(aligner=NS(align=align), zoom_estimate=1.0, settled_or_new=lambda: NS(image="start"),
+                 settled_frame=lambda: NS(image=f"after {n['pulse']}"),
+                 driver=NS(capabilities=NS(max_pulse_ms=2000)),
+                 pulse=lambda **kw: n.update(pulse=n["pulse"] + 1))
+    model = MotionModel.prior(400, 224)
+    return zoom_closed_loop(session, model, wide.image, target, under=0.06, over=0.06, max_pulses=len(script))
+
+
+def test_a_change_the_other_way_is_no_measurement_from_picture_to_picture_either():
+    zr = _scripted_zoom(1.5, [(None, 0.9)])
+    assert zr["steps"][0]["how"] == "model", zr["steps"]
+
+
+def test_after_a_guessed_step_the_wide_view_may_correct_the_zoom_downwards():
+    """The guess was too high: the next match with the wide view lies below it although the
+    pulse zoomed in, and it is the measurement."""
+    zr = _scripted_zoom(3.0, [(None, None), (2.0, 1.3)])
+    first, second = zr["steps"]
+    assert first["how"] == "model" and second["dir"] == 1 and first["zoom"] > 2.2, zr["steps"]
+    assert second["how"] == "wide" and second["zoom"] == 2.0, zr["steps"]
 
 
 def test_chain_steps_after_a_guessed_zoom_step_do_not_count_as_measured(tmp_path, monkeypatch):

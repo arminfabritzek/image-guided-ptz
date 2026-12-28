@@ -1,0 +1,2850 @@
+{
+ "src": "c03dc70d2fc1ee68d1c06e442ed63af772e5eea541a02a944bcc8dbc880ddb2f",
+ "cases": "1ae66e3272e27a064f13fb3e04d8851f76a5ec2c352065f0c49593dd09af88bc",
+ "runs": {
+  "demo/camera/other processors": 67,
+  "demo/camera/normal": 200,
+  "demo/motor/other processors": 67,
+  "demo/motor/normal": 200,
+  "drives/camera/other processors": 34,
+  "drives/camera/normal": 100,
+  "drives/motor/other processors": 34,
+  "drives/motor/normal": 100,
+  "follow/camera/other processors": 17,
+  "follow/camera/normal": 50,
+  "follow/motor/other processors": 17,
+  "follow/motor/normal": 50,
+  "home/camera/other processors": 34,
+  "home/camera/normal": 100,
+  "home/motor/other processors": 34,
+  "home/motor/normal": 100,
+  "places/camera/other processors": 14,
+  "places/camera/normal": 40,
+  "places/motor/other processors": 14,
+  "places/motor/normal": 40,
+  "range/camera/other processors": 34,
+  "range/camera/normal": 100,
+  "range/motor/other processors": 34,
+  "range/motor/normal": 100,
+  "setup/camera/other processors": 17,
+  "setup/camera/normal": 50,
+  "setup/motor/other processors": 17,
+  "setup/motor/normal": 50,
+  "spots/camera/other processors": 17,
+  "spots/camera/normal": 50,
+  "spots/motor/other processors": 17,
+  "spots/motor/normal": 50
+ },
+ "violations": [],
+ "rows": [
+  {
+   "case": "demo",
+   "model": "camera",
+   "group": "normal",
+   "statement": "hit",
+   "k": 197,
+   "n": 200,
+   "seeds": "0-199",
+   "failed": [
+    52,
+    122,
+    161
+   ]
+  },
+  {
+   "case": "demo",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "hit",
+   "k": 65,
+   "n": 67,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99,102,105,108,111,114,117,120,123,126,129,132,135,138,141,144,147,150,153,156,159,162,165,168,171,174,177,180,183,186,189,192,195,198",
+   "failed": [
+    96,
+    45
+   ]
+  },
+  {
+   "case": "demo",
+   "model": "motor",
+   "group": "normal",
+   "statement": "hit",
+   "k": 196,
+   "n": 200,
+   "seeds": "0-199",
+   "failed": [
+    52,
+    53,
+    122,
+    161
+   ]
+  },
+  {
+   "case": "demo",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "hit",
+   "k": 65,
+   "n": 67,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99,102,105,108,111,114,117,120,123,126,129,132,135,138,141,144,147,150,153,156,159,162,165,168,171,174,177,180,183,186,189,192,195,198",
+   "failed": [
+    96,
+    45
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "normal",
+   "statement": "careful drives arrive",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "normal",
+   "statement": "fast drives arrive",
+   "k": 98,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    43,
+    91
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "normal",
+   "statement": "fast drives arrive, camera 30 % slow",
+   "k": 85,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    9,
+    26,
+    34,
+    37,
+    38,
+    49,
+    59,
+    67,
+    81,
+    91,
+    92,
+    93,
+    94,
+    96,
+    99
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 84,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    5,
+    11,
+    13,
+    28,
+    34,
+    35,
+    39,
+    61,
+    65,
+    72,
+    75,
+    77,
+    81,
+    89,
+    93,
+    96
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "careful drives arrive",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "fast drives arrive",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "fast drives arrive, camera 30 % slow",
+   "k": 30,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    93,
+    96,
+    99,
+    81
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 29,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    72,
+    93,
+    96,
+    39,
+    81
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "normal",
+   "statement": "careful drives arrive",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "normal",
+   "statement": "fast drives arrive",
+   "k": 98,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    43,
+    91
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "normal",
+   "statement": "fast drives arrive, camera 30 % slow",
+   "k": 85,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    9,
+    26,
+    34,
+    37,
+    38,
+    49,
+    59,
+    67,
+    81,
+    91,
+    92,
+    93,
+    94,
+    96,
+    99
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 84,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    5,
+    11,
+    13,
+    28,
+    34,
+    35,
+    39,
+    61,
+    65,
+    72,
+    75,
+    77,
+    81,
+    89,
+    93,
+    96
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "careful drives arrive",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "fast drives arrive",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "fast drives arrive, camera 30 % slow",
+   "k": 30,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    93,
+    96,
+    99,
+    81
+   ]
+  },
+  {
+   "case": "drives",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 29,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    72,
+    93,
+    96,
+    39,
+    81
+   ]
+  },
+  {
+   "case": "follow",
+   "model": "camera",
+   "group": "normal",
+   "statement": "ends when the target is gone",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "camera",
+   "group": "normal",
+   "statement": "target in view (95 % of the time)",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "ends when the target is gone",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "target in view (95 % of the time)",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "motor",
+   "group": "normal",
+   "statement": "ends when the target is gone",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "motor",
+   "group": "normal",
+   "statement": "target in view (95 % of the time)",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "ends when the target is gone",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "follow",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "target in view (95 % of the time)",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "normal",
+   "statement": "home from a wrong direction",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "normal",
+   "statement": "home from an unknown direction",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 84,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    5,
+    11,
+    13,
+    28,
+    34,
+    35,
+    39,
+    61,
+    65,
+    72,
+    75,
+    77,
+    81,
+    89,
+    93,
+    96
+   ]
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "home from a wrong direction",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "home from an unknown direction",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 29,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    72,
+    93,
+    96,
+    39,
+    81
+   ]
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "normal",
+   "statement": "home from a wrong direction",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "normal",
+   "statement": "home from an unknown direction",
+   "k": 100,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 84,
+   "n": 100,
+   "seeds": "0-99",
+   "failed": [
+    5,
+    11,
+    13,
+    28,
+    34,
+    35,
+    39,
+    61,
+    65,
+    72,
+    75,
+    77,
+    81,
+    89,
+    93,
+    96
+   ]
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "home from a wrong direction",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "home from an unknown direction",
+   "k": 34,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": []
+  },
+  {
+   "case": "home",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 29,
+   "n": 34,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99",
+   "failed": [
+    72,
+    93,
+    96,
+    39,
+    81
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "all three wide places saved",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "all three zoomed places saved",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "drawn spots in the middle, wide (3 % of the width)",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "drawn spots in the middle, zoomed (3 % of the width)",
+   "k": 28,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    1,
+    5,
+    7,
+    8,
+    9,
+    10,
+    13,
+    14,
+    16,
+    19,
+    32,
+    35
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 33,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    5,
+    11,
+    13,
+    28,
+    34,
+    35,
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "no wide place over 1 deg off",
+   "k": 31,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    7,
+    11,
+    13,
+    16,
+    26,
+    28,
+    34,
+    35,
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "normal",
+   "statement": "no zoomed place over 1 deg off",
+   "k": 29,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    5,
+    7,
+    9,
+    11,
+    13,
+    14,
+    28,
+    29,
+    32,
+    35,
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "all three wide places saved",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "all three zoomed places saved",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "drawn spots in the middle, wide (3 % of the width)",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "drawn spots in the middle, zoomed (3 % of the width)",
+   "k": 12,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    9,
+    12
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 13,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "no wide place over 1 deg off",
+   "k": 12,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    30,
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "no zoomed place over 1 deg off",
+   "k": 11,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    9,
+    12,
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "all three wide places saved",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "all three zoomed places saved",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "drawn spots in the middle, wide (3 % of the width)",
+   "k": 40,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "drawn spots in the middle, zoomed (3 % of the width)",
+   "k": 28,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    1,
+    5,
+    7,
+    8,
+    9,
+    10,
+    13,
+    14,
+    16,
+    19,
+    32,
+    35
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "map within 1 deg at every view",
+   "k": 33,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    5,
+    11,
+    13,
+    28,
+    34,
+    35,
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "no wide place over 1 deg off",
+   "k": 31,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    7,
+    11,
+    13,
+    16,
+    26,
+    28,
+    34,
+    35,
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "normal",
+   "statement": "no zoomed place over 1 deg off",
+   "k": 29,
+   "n": 40,
+   "seeds": "0-39",
+   "failed": [
+    5,
+    7,
+    9,
+    11,
+    13,
+    14,
+    28,
+    29,
+    32,
+    35,
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "all three wide places saved",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "all three zoomed places saved",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "drawn spots in the middle, wide (3 % of the width)",
+   "k": 14,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": []
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "drawn spots in the middle, zoomed (3 % of the width)",
+   "k": 12,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    9,
+    12
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "map within 1 deg at every view",
+   "k": 13,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "no wide place over 1 deg off",
+   "k": 12,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    30,
+    39
+   ]
+  },
+  {
+   "case": "places",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "no zoomed place over 1 deg off",
+   "k": 11,
+   "n": 14,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
+   "failed": [
+    9,
+    12,
+    39
+   ]
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "group": "normal",
+   "statement": "both pan stops found",
+   "k": 75,
+   "n": 75,
+   "seeds": "0-2,4-6,8-10,12-14,16-18,20-22,24-26,28-30,32-34,36-38,40-42,44-46,48-50,52-54,56-58,60-62,64-66,68-70,72-74,76-78,80-82,84-86,88-90,92-94,96-98",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "group": "normal",
+   "statement": "endless camera recognized",
+   "k": 25,
+   "n": 25,
+   "seeds": "3,7,11,15,19,23,27,31,35,39,43,47,51,55,59,63,67,71,75,79,83,87,91,95,99",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "both pan stops found",
+   "k": 25,
+   "n": 25,
+   "seeds": "0,6,9,12,18,21,24,30,33,36,42,45,48,54,57,60,66,69,72,78,81,84,90,93,96",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "endless camera recognized",
+   "k": 9,
+   "n": 9,
+   "seeds": "3,15,27,39,51,63,75,87,99",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "group": "normal",
+   "statement": "both pan stops found",
+   "k": 75,
+   "n": 75,
+   "seeds": "0-2,4-6,8-10,12-14,16-18,20-22,24-26,28-30,32-34,36-38,40-42,44-46,48-50,52-54,56-58,60-62,64-66,68-70,72-74,76-78,80-82,84-86,88-90,92-94,96-98",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "group": "normal",
+   "statement": "endless camera recognized",
+   "k": 25,
+   "n": 25,
+   "seeds": "3,7,11,15,19,23,27,31,35,39,43,47,51,55,59,63,67,71,75,79,83,87,91,95,99",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "both pan stops found",
+   "k": 25,
+   "n": 25,
+   "seeds": "0,6,9,12,18,21,24,30,33,36,42,45,48,54,57,60,66,69,72,78,81,84,90,93,96",
+   "failed": []
+  },
+  {
+   "case": "range",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "endless camera recognized",
+   "k": 9,
+   "n": 9,
+   "seeds": "3,15,27,39,51,63,75,87,99",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "normal",
+   "statement": "PASS",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "normal",
+   "statement": "map finished",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "normal",
+   "statement": "zoom table full",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "PASS",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "map finished",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "zoom table full",
+   "k": 17,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "normal",
+   "statement": "PASS",
+   "k": 48,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    8,
+    35
+   ]
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "normal",
+   "statement": "map finished",
+   "k": 50,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": []
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "normal",
+   "statement": "zoom table full",
+   "k": 48,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    8,
+    35
+   ]
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "PASS",
+   "k": 16,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": [
+    9
+   ]
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "map finished",
+   "k": 16,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": [
+    9
+   ]
+  },
+  {
+   "case": "setup",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "zoom table full",
+   "k": 16,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": [
+    9
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "normal",
+   "statement": "a map has two zoom spots",
+   "k": 47,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    0,
+    17,
+    18
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "normal",
+   "statement": "the bad spot is not used",
+   "k": 47,
+   "n": 47,
+   "seeds": "1-16,19-49",
+   "failed": []
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "normal",
+   "statement": "the next spot completes the table",
+   "k": 45,
+   "n": 47,
+   "seeds": "1-16,19-49",
+   "failed": [
+    5,
+    11
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "a map has two zoom spots",
+   "k": 16,
+   "n": 17,
+   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": [
+    0
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "the bad spot is not used",
+   "k": 16,
+   "n": 16,
+   "seeds": "3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "spots",
+   "model": "camera",
+   "group": "other processors",
+   "statement": "the next spot completes the table",
+   "k": 15,
+   "n": 16,
+   "seeds": "3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": [
+    24
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "normal",
+   "statement": "a map has two zoom spots",
+   "k": 48,
+   "n": 50,
+   "seeds": "0-49",
+   "failed": [
+    34,
+    41
+   ]
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "normal",
+   "statement": "the bad spot is not used",
+   "k": 48,
+   "n": 48,
+   "seeds": "0-33,35-40,42-49",
+   "failed": []
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "normal",
+   "statement": "the next spot completes the table",
+   "k": 48,
+   "n": 48,
+   "seeds": "0-33,35-40,42-49",
+   "failed": []
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "a map has two zoom spots",
+   "k": 16,
+   "n": 16,
+   "seeds": "0,3,6,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "the bad spot is not used",
+   "k": 16,
+   "n": 16,
+   "seeds": "0,3,6,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  },
+  {
+   "case": "spots",
+   "model": "motor",
+   "group": "other processors",
+   "statement": "the next spot completes the table",
+   "k": 16,
+   "n": 16,
+   "seeds": "0,3,6,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
+  }
+ ],
+ "numbers": [
+  {
+   "case": "demo",
+   "name": "map_error_max_deg",
+   "median": 0.482,
+   "worst": 3.128,
+   "least": 0.142
+  },
+  {
+   "case": "demo",
+   "name": "map_error_median_deg",
+   "median": 0.275,
+   "worst": 2.447,
+   "least": 0.083
+  },
+  {
+   "case": "demo",
+   "name": "pulses",
+   "median": 22.0,
+   "worst": 39.0,
+   "least": 18.0
+  },
+  {
+   "case": "demo",
+   "name": "visit_error_deg",
+   "median": 0.067,
+   "worst": 0.298,
+   "least": 0.002
+  },
+  {
+   "case": "drives",
+   "name": "careful_error_deg",
+   "median": 0.286,
+   "worst": 1.086,
+   "least": 0.071
+  },
+  {
+   "case": "drives",
+   "name": "fast_error_deg",
+   "median": 1.331,
+   "worst": 2.346,
+   "least": 0.49
+  },
+  {
+   "case": "drives",
+   "name": "map_error_max_deg",
+   "median": 0.582,
+   "worst": 4.095,
+   "least": 0.22
+  },
+  {
+   "case": "drives",
+   "name": "map_error_median_deg",
+   "median": 0.347,
+   "worst": 3.606,
+   "least": 0.096
+  },
+  {
+   "case": "drives",
+   "name": "pulses",
+   "median": 86.0,
+   "worst": 104.0,
+   "least": 67.0
+  },
+  {
+   "case": "drives",
+   "name": "slow_error_deg",
+   "median": 1.397,
+   "worst": 2.399,
+   "least": 0.56
+  },
+  {
+   "case": "follow",
+   "name": "in_view_share",
+   "median": 1.0,
+   "worst": 1.0,
+   "least": 1.0
+  },
+  {
+   "case": "follow",
+   "name": "pulses",
+   "median": 33.0,
+   "worst": 53.0,
+   "least": 19.0
+  },
+  {
+   "case": "home",
+   "name": "home_error_deg",
+   "median": 0.355,
+   "worst": 2.505,
+   "least": 0.083
+  },
+  {
+   "case": "home",
+   "name": "home_seconds",
+   "median": 33.724,
+   "worst": 55.454,
+   "least": 16.629
+  },
+  {
+   "case": "home",
+   "name": "map_error_max_deg",
+   "median": 0.582,
+   "worst": 4.095,
+   "least": 0.22
+  },
+  {
+   "case": "home",
+   "name": "map_error_median_deg",
+   "median": 0.347,
+   "worst": 3.606,
+   "least": 0.096
+  },
+  {
+   "case": "home",
+   "name": "pulses",
+   "median": 59.0,
+   "worst": 77.0,
+   "least": 48.0
+  },
+  {
+   "case": "places",
+   "name": "map_error_max_deg",
+   "median": 0.575,
+   "worst": 2.82,
+   "least": 0.265
+  },
+  {
+   "case": "places",
+   "name": "map_error_median_deg",
+   "median": 0.385,
+   "worst": 2.683,
+   "least": 0.107
+  },
+  {
+   "case": "places",
+   "name": "place_error_deg",
+   "median": 0.621,
+   "worst": 1.327,
+   "least": 0.285
+  },
+  {
+   "case": "places",
+   "name": "place_off_wish_deg",
+   "median": 0.83,
+   "worst": 3.547,
+   "least": 0.364
+  },
+  {
+   "case": "places",
+   "name": "pulses",
+   "median": 98.0,
+   "worst": 113.0,
+   "least": 85.0
+  },
+  {
+   "case": "places",
+   "name": "wide_spot_off_share",
+   "median": 0.006,
+   "worst": 0.021,
+   "least": 0.003
+  },
+  {
+   "case": "places",
+   "name": "zoomed_spot_off_share",
+   "median": 0.02,
+   "worst": 0.072,
+   "least": 0.011
+  },
+  {
+   "case": "range",
+   "name": "pulses",
+   "median": 81.0,
+   "worst": 91.0,
+   "least": 51.0
+  },
+  {
+   "case": "setup",
+   "name": "camera_minutes",
+   "median": 36.625,
+   "worst": 42.406,
+   "least": 19.669
+  },
+  {
+   "case": "setup",
+   "name": "pulses",
+   "median": 741.0,
+   "worst": 864.0,
+   "least": 369.0
+  },
+  {
+   "case": "spots",
+   "name": "pulses",
+   "median": 710.5,
+   "worst": 798.0,
+   "least": 343.0
+  }
+ ],
+ "reasons": {
+  "demo": {
+   "place: the drawn spot was lost while centring on it after the zoom, and the camera had moved; place not saved. Try again": 4,
+   "visit Gate: missed: {'success': True, 'dx': -#.##############, 'dy': -#.################, 'scale': #.################, '": 2,
+   "place: the zoom could not be measured in the image (#.## ln of the zoom are open loop, not measured against the wide vie": 2,
+   "visit Gate: missed: {'success': True, 'dx': -#.##############, 'dy': -#.#################, 'scale': #.################, ": 2,
+   "place: zoom check failed: the zoomed reference matches the wide view at #.##x, but the camera reached #.##x; place not s": 1
+  },
+  "drives": {
+   "slow drive: off target": 42,
+   "fast drive: off target": 4
+  },
+  "setup": {
+   "setup: stage home not finished: the start view may be hard to find again (fewer matching details than usual on this map ": 1,
+   "setup: stage zoom not finished": 1,
+   "setup: stage localization not finished": 1,
+   "setup: stage selfcheck not finished": 1,
+   "setup: stage return_home not finished": 1,
+   "home: the start view may be hard to find again (fewer matching details than usual on this map (## inliers per full overl": 1,
+   "setup: Zoom table incomplete: missing levels #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7. Reason: at keyframe ## the zoom level #": 1,
+   "setup: Zoom table incomplete: missing levels #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7. Reason: # measuring spot(s) with an uns": 1
+  },
+  "spots": {
+   "home: the start view may be hard to find again (fewer matching details than usual on this map (## inliers per full overl": 1
+  }
+ },
+ "limits": {
+  "demo": {
+   "localize.without_learned": {
+    "n": 5613,
+    "near": 604,
+    "least": 0.0
+   },
+   "localize.frames_agree": {
+    "n": 2271,
+    "near": 0,
+    "least": 0.187893
+   },
+   "drive.end_stop_expected": {
+    "n": 10770,
+    "near": 12,
+    "least": 0.022594
+   },
+   "drive.end_stop": {
+    "n": 10770,
+    "near": 86,
+    "least": 0.003356
+   },
+   "drive.shortest_pulse": {
+    "n": 2411,
+    "near": 18,
+    "least": 0.004017
+   },
+   "align.sure": {
+    "n": 11327,
+    "near": 630,
+    "least": 0.0
+   },
+   "align.centred": {
+    "n": 14532,
+    "near": 420,
+    "least": 0.000114
+   },
+   "align.progress": {
+    "n": 5182,
+    "near": 90,
+    "least": 0.002363
+   },
+   "align.shortest_pulse": {
+    "n": 3686,
+    "near": 176,
+    "least": 0.00416
+   },
+   "align.stall_expected": {
+    "n": 2246,
+    "near": 0,
+    "least": 0.25
+   },
+   "align.stall_moved": {
+    "n": 2246,
+    "near": 0,
+    "least": 0.653582
+   },
+   "place.zoom_reached": {
+    "n": 7100,
+    "near": 261,
+    "least": 0.001112
+   },
+   "place.step_wide": {
+    "n": 5298,
+    "near": 0,
+    "least": 0.132065
+   },
+   "place.step_wide_way": {
+    "n": 2608,
+    "near": 0,
+    "least": 0.217007
+   },
+   "place.step_chain": {
+    "n": 3322,
+    "near": 2,
+    "least": 0.01029
+   },
+   "place.step_chain_way": {
+    "n": 1655,
+    "near": 2,
+    "least": 0.074595
+   },
+   "place.unmeasured": {
+    "n": 418,
+    "near": 0,
+    "least": 0.286089
+   },
+   "zoom_stop.still": {
+    "n": 3411,
+    "near": 0,
+    "least": 0.145678
+   },
+   "zoom.start_centred": {
+    "n": 474,
+    "near": 0,
+    "least": 0.375964
+   },
+   "localize.strong": {
+    "n": 627,
+    "near": 74,
+    "least": 0.0
+   },
+   "place.zoom_is_off": {
+    "n": 527,
+    "near": 22,
+    "least": 0.028315
+   },
+   "visit.in_frame": {
+    "n": 1054,
+    "near": 0,
+    "least": 0.996414
+   },
+   "visit.centred": {
+    "n": 527,
+    "near": 0,
+    "least": 0.9717
+   },
+   "visit.zoom": {
+    "n": 527,
+    "near": 9,
+    "least": 0.026565
+   },
+   "align.zoom": {
+    "n": 3204,
+    "near": 0,
+    "least": 0.934461
+   },
+   "align.zoom_tries": {
+    "n": 3204,
+    "near": 1602,
+    "least": 0.0
+   },
+   "home.residual": {
+    "n": 1540,
+    "near": 16,
+    "least": 0.027814
+   },
+   "align.known_scale": {
+    "n": 100,
+    "near": 0,
+    "least": 0.486483
+   },
+   "place.final_zoom": {
+    "n": 129,
+    "near": 0,
+    "least": 0.263013
+   },
+   "place.looks_agree": {
+    "n": 15,
+    "near": 0,
+    "least": 0.356266
+   },
+   "align.second_look": {
+    "n": 57,
+    "near": 0,
+    "least": 0.269708
+   },
+   "align.second_look_zoom": {
+    "n": 57,
+    "near": 0,
+    "least": 0.272575
+   }
+  },
+  "drives": {
+   "zoom_stop.still": {
+    "n": 1608,
+    "near": 0,
+    "least": 0.910694
+   },
+   "drive.end_stop_expected": {
+    "n": 7264,
+    "near": 126,
+    "least": 0.003293
+   },
+   "drive.end_stop": {
+    "n": 7264,
+    "near": 24,
+    "least": 0.00044
+   },
+   "drive.shortest_pulse": {
+    "n": 984,
+    "near": 28,
+    "least": 0.002029
+   },
+   "align.sure": {
+    "n": 5988,
+    "near": 86,
+    "least": 0.0
+   },
+   "align.centred": {
+    "n": 7282,
+    "near": 282,
+    "least": 0.000676
+   },
+   "align.progress": {
+    "n": 3304,
+    "near": 68,
+    "least": 0.000399
+   },
+   "align.second_look": {
+    "n": 52,
+    "near": 0,
+    "least": 0.775083
+   },
+   "align.second_look_zoom": {
+    "n": 52,
+    "near": 0,
+    "least": 0.798164
+   },
+   "align.zoom": {
+    "n": 1608,
+    "near": 0,
+    "least": 0.931639
+   },
+   "align.zoom_tries": {
+    "n": 1608,
+    "near": 804,
+    "least": 0.0
+   },
+   "align.shortest_pulse": {
+    "n": 2222,
+    "near": 112,
+    "least": 0.000752
+   },
+   "align.stall_expected": {
+    "n": 1344,
+    "near": 0,
+    "least": 0.25
+   },
+   "align.stall_moved": {
+    "n": 1344,
+    "near": 0,
+    "least": 0.351863
+   },
+   "home.residual": {
+    "n": 536,
+    "near": 0,
+    "least": 0.666868
+   },
+   "localize.without_learned": {
+    "n": 6370,
+    "near": 518,
+    "least": 0.0
+   },
+   "localize.frames_agree": {
+    "n": 1734,
+    "near": 0,
+    "least": 0.573518
+   },
+   "localize.strong": {
+    "n": 2896,
+    "near": 258,
+    "least": 0.0
+   },
+   "fast.gain": {
+    "n": 3448,
+    "near": 1082,
+    "least": 7.6e-05
+   },
+   "fast.good_enough": {
+    "n": 2366,
+    "near": 176,
+    "least": 0.004336
+   },
+   "fast.arrived": {
+    "n": 1072,
+    "near": 94,
+    "least": 0.004336
+   }
+  },
+  "home": {
+   "zoom_stop.still": {
+    "n": 1254,
+    "near": 0,
+    "least": 0.915592
+   },
+   "zoom.start_centred": {
+    "n": 126,
+    "near": 0,
+    "least": 0.818608
+   },
+   "localize.without_learned": {
+    "n": 2366,
+    "near": 93,
+    "least": 0.0
+   },
+   "localize.frames_agree": {
+    "n": 810,
+    "near": 0,
+    "least": 0.123095
+   },
+   "drive.end_stop_expected": {
+    "n": 5392,
+    "near": 26,
+    "least": 0.021712
+   },
+   "drive.end_stop": {
+    "n": 5392,
+    "near": 15,
+    "least": 0.001991
+   },
+   "localize.strong": {
+    "n": 558,
+    "near": 16,
+    "least": 0.0
+   },
+   "align.sure": {
+    "n": 6344,
+    "near": 86,
+    "least": 0.0
+   },
+   "align.centred": {
+    "n": 8104,
+    "near": 357,
+    "least": 0.000298
+   },
+   "align.progress": {
+    "n": 3421,
+    "near": 110,
+    "least": 0.002578
+   },
+   "align.shortest_pulse": {
+    "n": 2336,
+    "near": 102,
+    "least": 0.00052
+   },
+   "fast.gain": {
+    "n": 1210,
+    "near": 78,
+    "least": 0.002967
+   },
+   "fast.good_enough": {
+    "n": 464,
+    "near": 53,
+    "least": 0.001316
+   },
+   "fast.arrived": {
+    "n": 266,
+    "near": 49,
+    "least": 0.001316
+   },
+   "align.stall_expected": {
+    "n": 1366,
+    "near": 0,
+    "least": 0.25
+   },
+   "align.stall_moved": {
+    "n": 1366,
+    "near": 0,
+    "least": 0.470375
+   },
+   "home.residual": {
+    "n": 1080,
+    "near": 4,
+    "least": 0.056355
+   },
+   "drive.shortest_pulse": {
+    "n": 786,
+    "near": 14,
+    "least": 0.021374
+   },
+   "align.second_look": {
+    "n": 52,
+    "near": 0,
+    "least": 0.775083
+   },
+   "align.second_look_zoom": {
+    "n": 52,
+    "near": 0,
+    "least": 0.798164
+   },
+   "align.zoom": {
+    "n": 1608,
+    "near": 0,
+    "least": 0.931639
+   },
+   "align.zoom_tries": {
+    "n": 1608,
+    "near": 804,
+    "least": 0.0
+   },
+   "align.stall_twice": {
+    "n": 6,
+    "near": 6,
+    "least": 1.0
+   },
+   "align.stall_at_once": {
+    "n": 6,
+    "near": 0,
+    "least": 0.5
+   }
+  },
+  "places": {
+   "localize.without_learned": {
+    "n": 3908,
+    "near": 172,
+    "least": 0.0
+   },
+   "localize.frames_agree": {
+    "n": 1636,
+    "near": 4,
+    "least": 0.079956
+   },
+   "drive.end_stop_expected": {
+    "n": 3930,
+    "near": 96,
+    "least": 0.002839
+   },
+   "drive.end_stop": {
+    "n": 3930,
+    "near": 36,
+    "least": 0.004374
+   },
+   "drive.shortest_pulse": {
+    "n": 886,
+    "near": 42,
+    "least": 0.002254
+   },
+   "align.sure": {
+    "n": 3774,
+    "near": 20,
+    "least": 0.0
+   },
+   "align.centred": {
+    "n": 5398,
+    "near": 244,
+    "least": 0.001099
+   },
+   "align.progress": {
+    "n": 2238,
+    "near": 44,
+    "least": 0.000898
+   },
+   "align.shortest_pulse": {
+    "n": 1458,
+    "near": 64,
+    "least": 0.006367
+   },
+   "align.stall_expected": {
+    "n": 872,
+    "near": 0,
+    "least": 0.25
+   },
+   "align.stall_moved": {
+    "n": 872,
+    "near": 0,
+    "least": 0.464752
+   },
+   "localize.strong": {
+    "n": 1014,
+    "near": 40,
+    "least": 0.0
+   },
+   "zoom_stop.still": {
+    "n": 782,
+    "near": 0,
+    "least": 0.937221
+   },
+   "zoom.start_centred": {
+    "n": 204,
+    "near": 0,
+    "least": 0.964314
+   },
+   "place.zoom_reached": {
+    "n": 1822,
+    "near": 80,
+    "least": 0.006176
+   },
+   "place.step_wide": {
+    "n": 1970,
+    "near": 0,
+    "least": 0.360285
+   },
+   "place.step_wide_way": {
+    "n": 982,
+    "near": 0,
+    "least": 1.083835
+   },
+   "align.known_scale": {
+    "n": 254,
+    "near": 0,
+    "least": 0.872831
+   },
+   "place.final_zoom": {
+    "n": 274,
+    "near": 0,
+    "least": 0.157831
+   },
+   "place.step_chain": {
+    "n": 200,
+    "near": 0,
+    "least": 0.439457
+   },
+   "place.step_chain_way": {
+    "n": 100,
+    "near": 0,
+    "least": 1.115833
+   },
+   "place.unmeasured": {
+    "n": 50,
+    "near": 0,
+    "least": 1.0
+   },
+   "align.second_look": {
+    "n": 32,
+    "near": 0,
+    "least": 0.908209
+   },
+   "align.second_look_zoom": {
+    "n": 32,
+    "near": 0,
+    "least": 0.892326
+   },
+   "align.zoom": {
+    "n": 648,
+    "near": 0,
+    "least": 0.931639
+   },
+   "align.zoom_tries": {
+    "n": 648,
+    "near": 324,
+    "least": 0.0
+   },
+   "home.residual": {
+    "n": 644,
+    "near": 0,
+    "least": 0.188122
+   }
+  },
+  "range": {
+   "zoom_stop.still": {
+    "n": 536,
+    "near": 0,
+    "least": 0.92927
+   },
+   "range.step_points": {
+    "n": 18992,
+    "near": 0,
+    "least": 23.0
+   },
+   "range.end_stop": {
+    "n": 13640,
+    "near": 62,
+    "least": 0.00374
+   },
+   "range.stop_check": {
+    "n": 936,
+    "near": 0,
+    "least": 0.978278
+   },
+   "range.back_end_stop": {
+    "n": 3457,
+    "near": 0,
+    "least": 0.157339
+   },
+   "range.travel": {
+    "n": 11350,
+    "near": 115,
+    "least": 0.052289
+   },
+   "range.first_view": {
+    "n": 892,
+    "near": 39,
+    "least": 0.0
+   },
+   "range.full_turn": {
+    "n": 703,
+    "near": 0,
+    "least": 0.816963
+   },
+   "range.past_first": {
+    "n": 704,
+    "near": 3,
+    "least": 0.015895
+   },
+   "align.sure": {
+    "n": 1125,
+    "near": 0,
+    "least": 59.0
+   },
+   "align.zoom": {
+    "n": 857,
+    "near": 0,
+    "least": 0.403482
+   },
+   "align.centred": {
+    "n": 1321,
+    "near": 79,
+    "least": 0.002041
+   },
+   "align.progress": {
+    "n": 597,
+    "near": 39,
+    "least": 0.00066
+   },
+   "home.residual": {
+    "n": 536,
+    "near": 0,
+    "least": 0.671141
+   },
+   "range.looks_agree": {
+    "n": 69,
+    "near": 1,
+    "least": 0.010513
+   },
+   "align.shortest_pulse": {
+    "n": 270,
+    "near": 31,
+    "least": 0.006638
+   },
+   "align.stall_expected": {
+    "n": 48,
+    "near": 0,
+    "least": 0.25
+   },
+   "align.stall_moved": {
+    "n": 48,
+    "near": 0,
+    "least": 0.685964
+   }
+  },
+  "setup": {
+   "zoom_stop.still": {
+    "n": 4002,
+    "near": 0,
+    "least": 0.752891
+   },
+   "align.sure": {
+    "n": 9751,
+    "near": 17,
+    "least": 0.0
+   },
+   "align.zoom": {
+    "n": 3016,
+    "near": 2,
+    "least": 0.093674
+   },
+   "align.zoom_tries": {
+    "n": 856,
+    "near": 408,
+    "least": 0.0
+   },
+   "align.centred": {
+    "n": 12015,
+    "near": 509,
+    "least": 8.4e-05
+   },
+   "align.progress": {
+    "n": 5684,
+    "near": 256,
+    "least": 0.00036
+   },
+   "align.shortest_pulse": {
+    "n": 2811,
+    "near": 135,
+    "least": 0.000439
+   },
+   "align.stall_expected": {
+    "n": 1926,
+    "near": 0,
+    "least": 0.25
+   },
+   "align.stall_moved": {
+    "n": 1926,
+    "near": 1,
+    "least": 0.053789
+   },
+   "home.residual": {
+    "n": 1840,
+    "near": 32,
+    "least": 0.000702
+   },
+   "calibration.end_stop_expected": {
+    "n": 4288,
+    "near": 324,
+    "least": 0.000886
+   },
+   "calibration.end_stop": {
+    "n": 3052,
+    "near": 30,
+    "least": 0.010194
+   },
+   "calibration.focal_shift": {
+    "n": 11792,
+    "near": 787,
+    "least": 6.1e-05
+   },
+   "localize.frames_agree": {
+    "n": 3762,
+    "near": 0,
+    "least": 0.679216
+   },
+   "localize.strong": {
+    "n": 5339,
+    "near": 143,
+    "least": 0.0
+   },
+   "drive.shortest_pulse": {
+    "n": 9666,
+    "near": 507,
+    "least": 3e-06
+   },
+   "drive.end_stop_expected": {
+    "n": 27630,
+    "near": 486,
+    "least": 9.1e-05
+   },
+   "drive.end_stop": {
+    "n": 27630,
+    "near": 65,
+    "least": 0.000468
+   },
+   "range.step_points": {
+    "n": 9459,
+    "near": 0,
+    "least": 20.0
+   },
+   "localize.first_views": {
+    "n": 964,
+    "near": 55,
+    "least": 0.0
+   },
+   "map.pair_inliers": {
+    "n": 43265,
+    "near": 3057,
+    "least": 0.0
+   },
+   "map.pair_pose": {
+    "n": 32792,
+    "near": 84,
+    "least": 0.00451
+   },
+   "drive.second_look": {
+    "n": 527,
+    "near": 3,
+    "least": 0.018322
+   },
+   "drive.check_expected": {
+    "n": 527,
+    "near": 6,
+    "least": 0.008135
+   },
+   "drive.check_moved": {
+    "n": 1054,
+    "near": 0,
+    "least": 0.99652
+   },
+   "map.drift": {
+    "n": 134,
+    "near": 5,
+    "least": 0.026243
+   },
+   "map.break": {
+    "n": 33060,
+    "near": 0,
+    "least": 0.736956
+   },
+   "range.end_stop": {
+    "n": 5964,
+    "near": 37,
+    "least": 0.001419
+   },
+   "range.stop_check": {
+    "n": 537,
+    "near": 0,
+    "least": 0.639703
+   },
+   "range.back_end_stop": {
+    "n": 2269,
+    "near": 2,
+    "least": 0.013256
+   },
+   "range.travel": {
+    "n": 4915,
+    "near": 0,
+    "least": 0.124855
+   },
+   "setup.zoom_probe_shift": {
+    "n": 137,
+    "near": 1,
+    "least": 0.014389
+   },
+   "setup.zoom_probe_response": {
+    "n": 135,
+    "near": 0,
+    "least": 0.164031
+   },
+   "place.zoom_reached": {
+    "n": 2870,
+    "near": 121,
+    "least": 0.003283
+   },
+   "place.step_wide": {
+    "n": 1330,
+    "near": 1,
+    "least": 0.059239
+   },
+   "place.step_wide_way": {
+    "n": 663,
+    "near": 0,
+    "least": 1.082764
+   },
+   "zoom_level.long_pulse": {
+    "n": 1797,
+    "near": 384,
+    "least": 0.000695
+   },
+   "zoom_level.takeup": {
+    "n": 7839,
+    "near": 10,
+    "least": 0.012545
+   },
+   "zoom_level.engaged": {
+    "n": 7786,
+    "near": 0,
+    "least": 0.915587
+   },
+   "zoom_level.cut_short": {
+    "n": 12975,
+    "near": 1779,
+    "least": 2e-06
+   },
+   "zoom_level.small_move": {
+    "n": 12975,
+    "near": 0,
+    "least": 0.511265
+   },
+   "zoom_level.in_slack": {
+    "n": 2596,
+    "near": 0,
+    "least": 0.253943
+   },
+   "zoom_level.long_agree": {
+    "n": 7723,
+    "near": 7,
+    "least": 0.023537
+   },
+   "zoom_level.short_agree": {
+    "n": 11094,
+    "near": 1,
+    "least": 0.06607
+   },
+   "zoom_level.bunched": {
+    "n": 3979,
+    "near": 92,
+    "least": 0.00245
+   },
+   "zoom_level.repeat_still": {
+    "n": 376,
+    "near": 0,
+    "least": 0.83251
+   },
+   "zoom_level.repeat_moved": {
+    "n": 356,
+    "near": 0,
+    "least": 0.483567
+   },
+   "zoom_level.distinct": {
+    "n": 1461,
+    "near": 82,
+    "least": 0.004985
+   },
+   "zoom_level.enough": {
+    "n": 301,
+    "near": 301,
+    "least": 0.0
+   },
+   "zoom_level.jump_gap": {
+    "n": 1294,
+    "near": 4,
+    "least": 0.058631
+   },
+   "zoom_level.jump": {
+    "n": 524,
+    "near": 0,
+    "least": 0.345346
+   },
+   "place.step_chain": {
+    "n": 91,
+    "near": 1,
+    "least": 0.057909
+   },
+   "place.step_chain_way": {
+    "n": 43,
+    "near": 0,
+    "least": 1.100513
+   },
+   "range.first_view": {
+    "n": 114,
+    "near": 6,
+    "least": 0.0
+   },
+   "range.full_turn": {
+    "n": 85,
+    "near": 0,
+    "least": 0.914679
+   },
+   "range.past_first": {
+    "n": 85,
+    "near": 0,
+    "least": 1.201489
+   },
+   "align.second_look": {
+    "n": 34,
+    "near": 0,
+    "least": 0.144004
+   },
+   "align.second_look_zoom": {
+    "n": 26,
+    "near": 0,
+    "least": 0.224112
+   },
+   "align.stall_twice": {
+    "n": 30,
+    "near": 30,
+    "least": 0.0
+   },
+   "align.stall_at_once": {
+    "n": 16,
+    "near": 1,
+    "least": 0.002418
+   },
+   "align.second_picture": {
+    "n": 15,
+    "near": 0,
+    "least": 0.297433
+   }
+  },
+  "spots": {
+   "zoom_stop.still": {
+    "n": 3761,
+    "near": 0,
+    "least": 0.423481
+   },
+   "drive.end_stop_expected": {
+    "n": 21483,
+    "near": 335,
+    "least": 0.000343
+   },
+   "drive.end_stop": {
+    "n": 21483,
+    "near": 101,
+    "least": 0.000192
+   },
+   "drive.shortest_pulse": {
+    "n": 8826,
+    "near": 485,
+    "least": 0.000234
+   },
+   "align.sure": {
+    "n": 6734,
+    "near": 0,
+    "least": 15.0
+   },
+   "align.centred": {
+    "n": 7644,
+    "near": 287,
+    "least": 0.000565
+   },
+   "align.progress": {
+    "n": 3839,
+    "near": 151,
+    "least": 0.000601
+   },
+   "align.shortest_pulse": {
+    "n": 1924,
+    "near": 101,
+    "least": 0.000385
+   },
+   "align.zoom": {
+    "n": 2923,
+    "near": 2,
+    "least": 0.052119
+   },
+   "align.zoom_tries": {
+    "n": 862,
+    "near": 411,
+    "least": 0.0
+   },
+   "align.stall_expected": {
+    "n": 1379,
+    "near": 0,
+    "least": 0.25
+   },
+   "align.stall_moved": {
+    "n": 1379,
+    "near": 0,
+    "least": 0.120812
+   },
+   "home.residual": {
+    "n": 1562,
+    "near": 32,
+    "least": 0.00732
+   },
+   "localize.frames_agree": {
+    "n": 1650,
+    "near": 0,
+    "least": 0.738708
+   },
+   "localize.strong": {
+    "n": 3556,
+    "near": 141,
+    "least": 0.0
+   },
+   "map.pair_inliers": {
+    "n": 42701,
+    "near": 3009,
+    "least": 0.0
+   },
+   "map.pair_pose": {
+    "n": 32408,
+    "near": 79,
+    "least": 0.004328
+   },
+   "localize.first_views": {
+    "n": 545,
+    "near": 46,
+    "least": 1.0
+   },
+   "drive.second_look": {
+    "n": 357,
+    "near": 0,
+    "least": 0.110908
+   },
+   "drive.check_expected": {
+    "n": 357,
+    "near": 0,
+    "least": 0.10847
+   },
+   "drive.check_moved": {
+    "n": 714,
+    "near": 0,
+    "least": 0.997749
+   },
+   "map.drift": {
+    "n": 134,
+    "near": 2,
+    "least": 0.075433
+   },
+   "map.break": {
+    "n": 32676,
+    "near": 0,
+    "least": 0.736956
+   },
+   "setup.zoom_probe_shift": {
+    "n": 254,
+    "near": 2,
+    "least": 0.026282
+   },
+   "setup.zoom_probe_response": {
+    "n": 186,
+    "near": 0,
+    "least": 0.169345
+   },
+   "place.zoom_reached": {
+    "n": 4171,
+    "near": 143,
+    "least": 8.3e-05
+   },
+   "place.step_wide": {
+    "n": 1871,
+    "near": 0,
+    "least": 0.388033
+   },
+   "place.step_wide_way": {
+    "n": 934,
+    "near": 0,
+    "least": 1.087058
+   },
+   "zoom_level.long_pulse": {
+    "n": 1808,
+    "near": 392,
+    "least": 0.000359
+   },
+   "zoom_level.takeup": {
+    "n": 8065,
+    "near": 11,
+    "least": 0.009511
+   },
+   "zoom_level.engaged": {
+    "n": 8026,
+    "near": 0,
+    "least": 0.860484
+   },
+   "zoom_level.cut_short": {
+    "n": 13373,
+    "near": 1862,
+    "least": 0.000122
+   },
+   "zoom_level.small_move": {
+    "n": 13373,
+    "near": 0,
+    "least": 0.412896
+   },
+   "zoom_level.in_slack": {
+    "n": 2675,
+    "near": 0,
+    "least": 0.220778
+   },
+   "zoom_level.repeat_still": {
+    "n": 447,
+    "near": 0,
+    "least": 0.846109
+   },
+   "zoom_level.repeat_moved": {
+    "n": 406,
+    "near": 0,
+    "least": 0.626035
+   },
+   "zoom_level.long_agree": {
+    "n": 7977,
+    "near": 7,
+    "least": 0.003042
+   },
+   "zoom_level.short_agree": {
+    "n": 11513,
+    "near": 1,
+    "least": 0.049376
+   },
+   "zoom_level.bunched": {
+    "n": 4077,
+    "near": 97,
+    "least": 0.002097
+   },
+   "zoom_level.distinct": {
+    "n": 1393,
+    "near": 69,
+    "least": 0.00215
+   },
+   "zoom_level.enough": {
+    "n": 293,
+    "near": 293,
+    "least": 0.0
+   },
+   "place.step_chain": {
+    "n": 170,
+    "near": 1,
+    "least": 0.075779
+   },
+   "place.step_chain_way": {
+    "n": 84,
+    "near": 0,
+    "least": 1.093018
+   },
+   "zoom_level.jump_gap": {
+    "n": 1472,
+    "near": 16,
+    "least": 0.010743
+   },
+   "zoom_level.jump": {
+    "n": 570,
+    "near": 18,
+    "least": 0.006543
+   },
+   "calibration.end_stop_expected": {
+    "n": 4288,
+    "near": 321,
+    "least": 2.2e-05
+   },
+   "calibration.end_stop": {
+    "n": 3056,
+    "near": 29,
+    "least": 0.010538
+   },
+   "calibration.focal_shift": {
+    "n": 11792,
+    "near": 783,
+    "least": 6.1e-05
+   },
+   "range.step_points": {
+    "n": 9922,
+    "near": 0,
+    "least": 15.0
+   },
+   "range.end_stop": {
+    "n": 6316,
+    "near": 36,
+    "least": 0.004316
+   },
+   "range.stop_check": {
+    "n": 536,
+    "near": 0,
+    "least": 0.978089
+   },
+   "range.back_end_stop": {
+    "n": 2380,
+    "near": 1,
+    "least": 0.095924
+   },
+   "range.travel": {
+    "n": 5267,
+    "near": 0,
+    "least": 0.235565
+   },
+   "zoom_level.no_jump": {
+    "n": 24,
+    "near": 1,
+    "least": 0.065346
+   }
+  }
+ },
+ "processors": {
+  "haswell": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  },
+  "no_avx": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX? *FP16 *AVX2? *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  },
+  "no_ipp": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": false,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  },
+  "normal": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  },
+  "numpy_base": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2",
+   "openblas": "Haswell"
+  },
+  "old_cpu": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX? *FP16 *AVX2? *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": false,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2",
+   "openblas": "Katmai"
+  },
+  "prescott": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 1,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Katmai"
+  },
+  "threads4": {
+   "machine": "x86_64",
+   "system": "Linux",
+   "opencv": "5.1.0",
+   "numpy": "2.5.5",
+   "opencv_threads": 4,
+   "opencv_features": "SSE SSE2 SSE3 *SSE4.1 *SSE4.2 *AVX *FP16 *AVX2 *AVX_VNNI? *AVX512-SKX? *AVX512-CLX?",
+   "opencv_ipp": true,
+   "numpy_features": "AVX AVX2 BMI BMI2 CX16 F16C FMA3 LAHF LZCNT MMX MOVBE POPCNT SSE SSE2 SSE3 SSE41 SSE42 SSSE3 VAES VPCLMULQDQ X86_V2 X86_V3",
+   "openblas": "Haswell"
+  }
+ },
+ "without_effect": [
+  "haswell"
+ ]
+}

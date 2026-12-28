@@ -5,8 +5,8 @@ else is **not built**. What changed in each version is in the changelog.
 
 ## Same results on Linux (done in 0.3.0)
 
-Measured for 0.3.0 with OpenCV 5.1.0 (Python 3.12, numpy 2.5.5, opencv-python-headless 5.1.0.95
-everywhere; failed tests, end-stop model camera / motor; tests marked as known failures in
+Measured for 0.3.0 and again for 0.4.0 (Linux arm64 on an earlier state of it), with the same result, with
+OpenCV 5.1.0 (Python 3.12, numpy 2.5.5, opencv-python-headless 5.1.0.95 everywhere; failed tests, end-stop model camera / motor; tests marked as known failures in
 docs/decisions.md, "OpenCV 5", fail as expected and are not counted):
 
 | Platform | camera | motor |
@@ -22,7 +22,10 @@ now run on every pull request and on `main`.
 Still open: rounding differs between processors and even with the number of threads, so a green run
 covers one course of events. With 32 different image noises per version, 2 simulated setups on x86_64
 ended with an incomplete zoom table before the fix and 1 after it. That one lacked only the row at
-3.8x: no short pulse could be matched there and the small scene had no further measuring spot.
+3.8x: no short pulse could be matched there and the small scene had no further measuring spot. In the campaign of
+0.4.0 (docs/campaign/0.4.0.md) the table was full in 50 and 48 of 50 setups (end-stop model camera and motor) and in 17
+and 16 of 17 on another processor or number of threads; 0.3.0 had 50, 49, 17 and 17 (docs/decisions.md, "the campaign
+next to the released 0.3.0").
 
 ## Target following: next steps
 
@@ -32,45 +35,48 @@ A first version is built (docs/decisions.md, "Target following in the package"):
 `release_visit()`, and the priority rule (following takes the patrol over at once,
 also on the way to a place; the patrol goes on afterwards; one job owns the camera).
 It ran on the real camera in the first daylight test, which led to the safer way home
-(docs/decisions.md, "going home: two frames must agree, then tilt up"). Open:
+(docs/decisions.md, "going home: two frames must agree, then tilt up"). Following with the map passed on a real camera
+with a state of 0.4.0 (`97ba99f`, December 2026). Open:
 
 - Numbers from the real camera: how well it keeps the target centred with a real detector,
   with frame latency and coast.
-- Search after a loss: a few short pulses along the last target motion and one
-  zoom-out before the timeout, or hold still as now.
-- Going home after a loss uses the map-based return, which takes longer than a camera
-  preset; measure it on the real camera.
+- Leading a moving target, the known start and the faster way home are built
+  (docs/decisions.md, "After 0.3.0: following moving targets") and need such numbers, too.
+- Not built: a search after a loss. Measured there; it brought nothing.
+
+## Finer measuring where the speed jumps, a focus per place
+
+Built after 0.3.0 (docs/decisions.md, "After 0.3.0"). The zoom measurement passed on a real camera (docs/decisions.md,
+"0.4.0: what ran on a real camera"). The focus per place was tested on the simulator only; a real camera has to
+confirm it.
 
 ## Faster setup
 
-Measure more than one zoom level per time chunk, so the zoom part of the
-setup no longer needs one chunk per level.
-
-## Finer measuring where values change strongly
-
-Some cameras change their pan/tilt speed in a step between two zoom levels.
-Add measuring points where neighbouring levels differ strongly, so the zoom
-table does not interpolate across a step.
-
-## Fixed focus per place
-
-Store a focus value per place and set it on arrival, for cameras where the
-autofocus hunts at a zoomed place.
+The setup already measures several zoom levels per time part. Planning the parts by the measured time of the
+levels was tried and saved nothing (docs/decisions.md, "more zoom rows where the speed jumps"). 0.4.0 shortens the waits
+and the searches (docs/decisions.md, "a shorter setup"). On a real camera the zoom measurement took 21 instead of 37 minutes; the other
+stages ran on the simulator only. What is left is the number
+of pulses: about 45 for each zoom level.
 
 ## Map and references that improve by themselves (0.4.0)
 
-Keyframe map and place reference images that are refreshed or extended over
-time (light, leaves, snow), so relocalization keeps working across seasons.
+Built in 0.4.0 (docs/map-learning.md; docs/decisions.md, "After 0.3.0: automatic map improvement").
+Checked with recorded pictures and the simulator, not yet on a running camera. Open:
 
-## Smaller zoom steps when zooming out
+- A run on a real camera over several weeks.
+- A place or home view covered by snow overnight, so that its picture no longer matches at
+  all, gets no new reference by itself; it has to be saved again.
+- A map from autumn still locates only few views after a night of snow. Learned views may not
+  help to place further ones, so a real change of season needs a new or extended setup.
 
-The first zoom-out of a session measures the start zoom from a chain of image
-pairs. One pulse can change the zoom by about 2x, and two images that far apart
-align only just: in the simulator the step needs a second capture on arm64
-(match quality 0.62) and fails on x86_64. Shorter zoom pulses (or a smaller
-first step) would keep each pair well inside what feature matching handles.
-This changes camera behaviour, so it has to be tested on the real camera
-before it lands.
+## Smaller zoom steps when zooming out (built)
+
+How it was: the first zoom-out of a session measured the start zoom from a chain of image
+pairs. One pulse could change the zoom by about 2x, and two images that far apart
+align only just: in the simulator the step needed a second capture on arm64
+(match quality 0.62) and failed on x86_64. Shorter zoom pulses keep each pair well inside what feature matching
+handles. 0.4.0 zooms out in one series again where nobody needs the exact start zoom (docs/decisions.md, "fewer waits
+on the way").
 
 Built after the OpenCV 5.1 decision (docs/decisions.md, "smaller zoom steps when
 zooming out"); the real-camera run is part of the first daylight camera test. The
@@ -89,9 +95,9 @@ proposal as it was:
   many zoom pulses on the first zoom-out (roughly 10-20 s more per session
   that starts zoomed in). Needs one real-camera run before it lands.
 
-## Fallback for going home: tilt up until the map matches
+## Fallback for going home: tilt up until the map matches (built)
 
-Going home zooms out and localizes globally; when that fails it gives up. In a
+How it was: going home zoomed out and localized globally; when that failed it gave up. In a
 real-camera session the camera got lost at views of almost no texture near or
 below the map's lower edge, and once going home failed with every map. Three times
 it came back by zooming out fully and tilting up in short pulses until the map
@@ -116,9 +122,6 @@ the real-camera runs are in that section. The proposal as it was:
   that starts below the map's lower edge on a plain area (the simulator already
   has plain sectors). Behaviour changes only where the return fails today.
   Then one real-camera test.
-
-Suggested order: the fallback first (it acts only where going home fails today,
-so the risk is low), then the smaller zoom steps together with the x86_64 work.
 
 ## Decided: one inlier minimum for localization (15 or 25)
 
@@ -150,10 +153,10 @@ stays at 15").
   endless pan. A camera with stops and more than about 320 deg of pan would still get
   the short way round into its stop; the range stage measures `pan_endless`, the map
   could carry it.
-- Single localizations that still lead to a move: the setup self-check
-  (`setup.py`, random poses) and map extension (the map is built there; a wrong match
+- Single localizations that still lead to a move: map extension (the map is built there; a wrong match
   is caught by the keyframe check), and the return home of the `goto` command
-  (`map_return_home`: one localization, then a goto). Places, follow start and views
+  (`map_return_home`: one localization, then a goto; the setup falls back on it). The setup self-check takes two
+  agreeing frames since 0.4.0. Places, follow start and views
   store or size from a single localization but do not move on it.
 - Camera test of a pan move over 180 deg in parts: the legs through views with
   enough texture were confirmed by two frames; after a later leg three frames with
@@ -161,7 +164,3 @@ stays at 15").
   with little image content, as intended. On a camera whose pan range is not much
   wider than 180 deg, such a move starts or ends near a pan end; where those ends show
   little image content, the map gives no position there.
-- The end-stop check of a move compares the image shift with the prediction; right
-  after a direction reversal (gear take-up) and at plain views it can report a false
-  end stop. It stops safely, but a second check before calling it an end stop would
-  avoid aborts.

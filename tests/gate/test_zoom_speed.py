@@ -9,11 +9,12 @@ so every correction at ~2x went twice too far and zoomed places oscillated.
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import pytest
 
 from image_guided_ptz.control import zoom_to_stop
-from image_guided_ptz.drivers.simulated import SV3C_ZOOM_SPEED, _table_factor
+from image_guided_ptz.drivers.simulated import SV3C_ZOOM_SPEED, _table_factor, real_like_params
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.session import Session
 from image_guided_ptz.stages.setup import ZOOM_TILT_STOP_MARGIN_DEG
@@ -125,8 +126,9 @@ def test_scatter_does_not_spoil_the_speed_at_zoom(tmp_path):
                     assert way == pytest.approx(true, rel=0.25), (axis, direction, lv["reached"], ms)
 
 
-@pytest.mark.xfail(strict=True, reason="fault in zoomcheck.measure_axis_speeds: on a camera that does not slow down at "
-                   "zoom, tilt at 4x is measured with 80 and 200 ms only, but corrected with longer pulses")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "fault in zoomcheck.measure_axis_speeds: on a camera that does not slow down at zoom, tilt at 4x is measured with "
+    "80 and 200 ms only, but corrected with longer pulses"))
 def test_tilt_at_4x_is_measured_with_a_pulse_as_long_as_a_correction(tmp_path):
     rig = _sim_rig(seed=5, start_zoom=1.0, tilt_limits=(-45.0, 0.0), start_tilt=-8.0, **STEADY)
     res = _measure(rig, _true_model(rig.sim_camera.params), tmp_path)
@@ -210,7 +212,8 @@ def _assert_every_level_accounted_for(res, levels):
             assert target in ([res["failed_level"]] if res["failed_level"] is not None else []) or res["paused"], res
 
 
-def _assert_tilt_rows_at_every_level(res, levels=ZOOM_SPEED_LEVELS):
+def _assert_tilt_rows_at_every_level(res, levels=ZOOM_SPEED_LEVELS, stop_above=False):
+    """``stop_above``: long pulses up may end in the upper stop; each has to be proven and left out."""
     # one row per level measured: a level that landed on a measured zoom adds none, a
     # fill level in the fine range adds one (rows hold the reached zoom)
     nominal = [lv for lv in res["levels"] if not lv.get("fill")]
@@ -225,7 +228,14 @@ def _assert_tilt_rows_at_every_level(res, levels=ZOOM_SPEED_LEVELS):
     assert len(res["rows"]["tilt"]) == len(measured) and all(lv.get("speeds") for lv in measured), [
         (lv["reached"], lv.get("error"), (lv.get("speeds") or {}).get("tilt", {}).get("clean")) for lv in res["levels"]]
     for lv in measured:
-        assert not any(r.get("end_stop") for r in lv["pulses"]["tilt"]), lv["pulses"]["tilt"]
+        pulses = lv["pulses"]["tilt"]
+        ended = [n for n, r in enumerate(pulses) if r.get("end_stop") and r["kind"] == "clean"]
+        assert stop_above or not ended, pulses
+        for n in ended:
+            repeat = pulses[n + 1]
+            assert pulses[n]["direction"] == 1 and pulses[n]["duration_ms"] > 80, pulses[n]
+            assert repeat["kind"] == "confirm" and repeat["end_stop"] and repeat["deg"] < 0.1, repeat
+        assert sum(bool(r.get("end_stop")) for r in pulses) == 2 * len(ended), pulses
 
 
 def test_slow_tilt_below_its_jump_is_measured_not_an_end_stop(tmp_path):
@@ -377,7 +387,7 @@ def test_leftover_slack_after_the_stop_is_taken_up_before_measuring(tmp_path, sl
                                         "valid_up_to": 1.0, "reason": lv["error"]})
         assert warn.startswith("Zoom table incomplete: missing levels 1.8×") and "tilt: end stop" in warn, warn
     else:
-        _assert_tilt_rows_at_every_level(res, levels=(1.8,))
+        _assert_tilt_rows_at_every_level(res, levels=(1.8,), stop_above=True)
     shorts = [r["deg"] for r in pulses if r.get("kind") == "clean" and r.get("deg") is not None
               and r["direction"] == -1 and r["duration_ms"] == 80 and not r.get("excluded")]
     assert len(shorts) >= 2 and min(shorts) >= 0.6 * max(shorts), pulses
@@ -450,10 +460,12 @@ def test_fine_levels_give_three_distinct_zooms_and_three_long_pulses(tmp_path):
 
 def test_bunched_fine_levels_retry_with_small_zoom_steps(tmp_path):
     """Five fine levels 1 % apart: with ~12 % per zoom pulse they land on one zoom. Small
-    zoom steps and fill levels in the widest gap must still give three distinct zooms."""
+    zoom steps and fill levels in the widest gap must still give three distinct zooms. Far from both
+    stops: from 8 deg below the upper one the camera crept into it within two levels, when each take-up of
+    the gear slack upward took two pulses (seed 47), and the measurement rightly said so."""
     from image_guided_ptz.stages.zoomcheck import ZOOM_FINE_MIN_DISTINCT, distinct_zooms
 
-    rig = _sim_rig(seed=5, start_zoom=1.0, tilt_limits=(-45.0, 0.0), start_tilt=-8.0, **STEP_AT_2)
+    rig = _sim_rig(seed=5, start_zoom=1.0, tilt_limits=(-45.0, 0.0), start_tilt=-22.0, **STEP_AT_2)
     model = _true_model(rig.sim_camera.params)
     with _session(rig, tmp_path) as s:
         zoom_to_stop(s, -1)
@@ -463,6 +475,33 @@ def test_bunched_fine_levels_retry_with_small_zoom_steps(tmp_path):
     assert any(lv.get("bunched_with") or lv.get("same_zoom_as") for lv in res["levels"]), res["levels"]
     have = distinct_zooms([r[0] for r in res["rows"]["pan"]])
     assert len(have) >= ZOOM_FINE_MIN_DISTINCT, (have, [(lv["target"], round(lv["reached"], 3)) for lv in res["levels"]])
+
+
+@pytest.mark.parametrize("landed, measured", [
+    (2.226, True),  # beside 2.262x, which lies above the fine range and does not count
+    (2.01, False),  # beside 2.0x, which counts: nothing new
+    (2.262, False), (1.70, False),  # outside the fine range
+])
+def test_a_further_try_is_measured_only_where_it_adds_a_fine_zoom(monkeypatch, landed, measured):
+    from image_guided_ptz.stages import places, zoomcheck
+
+    s = SimpleNamespace(zoom_estimate=1.0, settled_or_new=lambda: SimpleNamespace(image=None))
+    levels = iter((1.8, 2.0, 2.262))
+
+    def to_level(*_a, **_k):
+        s.zoom_estimate = next(levels)
+        return {"reached": s.zoom_estimate, "within": True, "steps": []}
+
+    monkeypatch.setattr(places, "zoom_closed_loop", to_level)
+    monkeypatch.setattr(zoomcheck, "_zoom_from_wide", lambda *_a: (landed, [{"how": "wide"}], 1.0))
+    monkeypatch.setattr(zoomcheck, "_small_zoom_step", lambda *_a: (landed, "wide"))
+    row = {"factor": 1.0, "intercept_deg_at_zoom": 0.0, "valid": True}
+    monkeypatch.setattr(zoomcheck, "measure_axis_speeds", lambda *_a, **_k: {"pan": row, "tilt": row})
+    monkeypatch.setattr(zoomcheck, "ZOOM_STEP_MAX_LN", 9.0)  # no steps on the way to a level
+    res = zoomcheck.measure_zoom_speeds(s, _true_model(real_like_params()), levels=(1.8, 2.0, 2.2))
+    zooms = [r[0] for r in res["rows"]["pan"]]
+    assert res["ok"] is measured and zooms == [1.8, 2.0, 2.262, *([landed] if measured else [])], (res["fine"], zooms)
+    assert len(res["fine"]["tries"]) == (1 if measured else zoomcheck.ZOOM_FILL_TRIES)
 
 
 def test_a_level_without_enough_matched_long_pulses_adds_no_row(tmp_path):
@@ -501,3 +540,140 @@ def test_a_zoom_out_that_stops_short_of_the_stop_counts_its_steps_once(tmp_path)
         assert s.zoom_estimate is not None
         assert s.zoom_estimate == pytest.approx(3.0 * math.exp(res["total_ln_scale"]), rel=1e-6)
         assert s.zoom_estimate == pytest.approx(true_zoom, rel=0.15)
+
+
+@pytest.mark.parametrize("delay_ms", [0, 65])
+def test_a_connection_that_stretches_short_pulses_does_not_cost_the_tele_row(tmp_path, delay_ms):
+    """A simulated camera on a Linux loopback at three times the speed: every Stop came
+    145 ms after its move at the earliest. The 80 ms pulses then lasted nearly as long as
+    the halved 200 ms ones, "no line through the pulses", and 3.8x was missing."""
+    import dataclasses
+
+    from image_guided_ptz.stages.zoomcheck import LINE_MIN_SPAN_S
+
+    rig = _sim_rig(seed=5, start_zoom=1.0, tilt_limits=(-45.0, 0.0), start_tilt=-12.0)
+    model = _true_model(rig.sim_camera.params)
+    real = rig.driver.pulse
+
+    def pulse(pan=0.0, tilt=0.0, zoom=0.0, duration_ms=200, speed=None, **kw):
+        rec = real(pan, tilt, zoom, max(duration_ms, 80 + delay_ms), speed)
+        return dataclasses.replace(rec, duration_ms=duration_ms)
+
+    rig.driver.pulse = pulse
+    with _session(rig, tmp_path) as s:
+        zoom_to_stop(s, -1)
+        res = measure_zoom_speeds(s, model, levels=(2.2, 3.8), fine_check=False)
+    assert res["ok"], [lv.get("error") for lv in res["levels"]]
+    for lv in res["levels"]:
+        for axis in ("pan", "tilt"):
+            windows = [r["window_s"] for r in lv["speeds"][axis]["clean"] if r["window_s"]]
+            assert max(windows) - min(windows) >= LINE_MIN_SPAN_S
+
+
+def test_extra_levels_only_where_the_speed_jumps():
+    from image_guided_ptz.stages.zoomcheck import jump_level, store_zoom_rows
+
+    def level(*factors, tried=(), fine=()):
+        zooms = (1.8, 1.9, 2.0, 2.1, 2.2, 3.8)
+        model = _true_model(_sim_rig(seed=5).sim_camera.params)
+        wide = model.axes["pan+"]
+        # the fixed part of a pulse is what the camera coasts, slower at a slower speed
+        rr = [[z, f, -wide.speed_dps * f * wide.dead_time_s] for z, f in zip(zooms, factors, strict=True)]
+        rows = {"pan": rr, "tilt": [list(r) for r in rr]}
+        store_zoom_rows(model, rows, "test")
+        return jump_level(model, rows, list(tried), list(fine))
+
+    assert level(1.0, 0.98, 1.0, 1.02, 1.0, 1.0) is None  # does not slow down
+    assert level(0.95, 0.93, 0.9, 0.88, 0.85, 0.75) is None  # slows down gently
+    above = level(1.0, 1.0, 1.0, 1.0, 1.0, 0.3)
+    assert above == pytest.approx(math.sqrt(2.2 * 3.8))
+    assert level(1.0, 1.0, 1.0, 1.0, 1.0, 0.3, tried=[above]) is None  # tried there: once is enough
+    assert level(0.3, 0.3, 0.3, 0.3, 0.3, 0.3) == pytest.approx(math.sqrt(1.8))
+    # neighbours 0.1x apart are fine enough whatever the step
+    assert level(1.0, 1.0, 0.8, 0.8, 0.8, 0.8) is None
+    # a row that lay on the straight line ends the search in the gaps next to it
+    assert level(1.0, 1.0, 1.0, 1.0, 1.0, 0.3, fine=[3.8]) is None
+    assert level(1.0, 1.0, 1.0, 1.0, 1.0, 0.3, fine=[1.8]) == pytest.approx(math.sqrt(2.2 * 3.8))
+
+
+@pytest.mark.parametrize("start_deg", [1.0, 1.4, 1.8, 2.2, 2.6, 3.0, 3.4])
+def test_a_long_pulse_cut_short_by_the_stop_is_no_speed(tmp_path, start_deg):
+    """At 3x with little room below the upper stop the long pulses up end in the stop after two thirds of
+    their way or more: too far to look like a stop, and all of them alike. Found at seed 11: two such pulses
+    agreed, the third, right one was left out for disagreeing, and the table held 0.69 of the tilt speed."""
+    from image_guided_ptz.control import _zoom_by
+    from image_guided_ptz.stages.zoomcheck import ZOOM_LONG_REPEATS, measure_axis_speeds
+
+    rig = _sim_rig(seed=5, start_zoom=1.0, tilt_limits=(-45.0, 0.0), start_tilt=-start_deg,
+                   pan_zoom_speed_exp=1.0, tilt_zoom_speed_exp=1.0, **STEADY)
+    model = _true_model(rig.sim_camera.params)
+    for axis in ("pan", "tilt"):  # the levels before are measured: the long pulses keep their 800 ms
+        model.speed_scale_axis[axis] = [[z, 1.0 / z] for z in (1.0, 1.8, 2.2, 3.8)]
+    # the slack of 3 deg was measured differently up and down: each round ends a little higher
+    model.axes["tilt-"].backlash_deg, model.axes["tilt+"].backlash_deg = 2.1, 2.6
+    with _session(rig, tmp_path) as s:
+        zoom_to_stop(s, -1)
+        _zoom_by(s, model, math.log(3.0))
+        s.pulse(tilt=1, duration_ms=1600)  # the gears are engaged upward, as after a level: the way down is shorter
+        s.settled_frame()
+        zoom = rig.sim_camera.true_pose()[2]
+        tilt = measure_axis_speeds(s, model, zoom, long_repeats=ZOOM_LONG_REPEATS)["tilt"]
+        last = s.pulses[-1].tilt
+    if tilt["valid"]:
+        assert tilt["factor"] == pytest.approx(1.0 / zoom, rel=0.12), (tilt["factor"] * zoom, tilt["pulses"])
+    else:
+        assert tilt["invalid"] == "end stop", tilt["invalid"]
+        assert last < 0, "the last pulse leads away from the stop"  # with 3 deg of slack the camera need not move yet
+
+
+@pytest.mark.parametrize("cut", [1, 2])
+def test_one_long_pulse_in_the_stop_does_not_cost_the_level(tmp_path, monkeypatch, cut):
+    """The level crept up, and the last long pulse up (or the last two) ended in the stop after 60 % of its
+    way. Two whole ones are enough for a speed, one is not. Found at seed 4: the level failed at every spot."""
+    from image_guided_ptz.control import _zoom_by
+    from image_guided_ptz.stages import zoomcheck
+    from image_guided_ptz.stages.zoomcheck import ZOOM_LONG_REPEATS, measure_axis_speeds
+
+    rig = _sim_rig(seed=5, start_zoom=1.0, tilt_limits=(-60.0, 0.0), start_tilt=-20.0,
+                   pan_zoom_speed_exp=1.0, tilt_zoom_speed_exp=1.0, **STEADY)
+    model = _true_model(rig.sim_camera.params)
+    for axis in ("pan", "tilt"):
+        model.speed_scale_axis[axis] = [[z, 1.0 / z] for z in (1.0, 1.8, 2.2, 3.8)]
+    with _session(rig, tmp_path) as s:
+        zoom_to_stop(s, -1)
+        _zoom_by(s, model, math.log(3.0))
+        s.settled_frame()
+        zoom, pulse, ups = rig.sim_camera.true_pose()[2], s.pulse, []
+        recentre, told = zoomcheck._recentre, []
+
+        def recentred(session, model, axis, *args, last_dir, **kw):
+            told.append((axis, last_dir, getattr(session.pulses[-1], axis)))
+            return recentre(session, model, axis, *args, last_dir=last_dir, **kw)
+
+        monkeypatch.setattr(zoomcheck, "_recentre", recentred)
+
+        def near_the_stop(*args, **kw):
+            clean = kw.get("note", "").startswith("zoomcheck:tilt+1:8") and kw["duration_ms"] > 80
+            if clean and len(ups) >= 3 - cut:  # the upper stop is this close, again after backing off
+                axis = rig.sim_camera.state.tilt
+                short_of = axis.backlash / 2 if axis.end_stop == "motor" else 0.0  # the camera stays that far below
+                axis.limits = (axis.limits[0], axis.cam + 0.6 * ups[0] + short_of)
+            before = rig.sim_camera.true_pose()[1]
+            out = pulse(*args, **kw)
+            if clean:
+                s.settled_frame()
+                ups.append(rig.sim_camera.true_pose()[1] - before)
+            return out
+
+        monkeypatch.setattr(s, "pulse", near_the_stop)
+        tilt = measure_axis_speeds(s, model, zoom, long_repeats=ZOOM_LONG_REPEATS)["tilt"]
+    assert max(ups[3 - cut:]) < 0.75 * ups[0], ups
+    # the way back knows where the gears are engaged: after backing off that is down, not up
+    assert told and all(last == true for _, last, true in told), told
+    assert cut == 2 or ("tilt", -1, -1) in told, told
+    if cut == 1:
+        assert tilt["valid"], (tilt["invalid"], tilt["pulses"])
+        assert tilt["factor"] == pytest.approx(1.0 / zoom, rel=0.12)
+        assert sum(bool(r.get("end_stop")) for r in tilt["pulses"] if r["kind"] == "clean") == 1
+    else:
+        assert tilt["invalid"] == "end stop", tilt

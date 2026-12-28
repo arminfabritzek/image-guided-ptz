@@ -65,7 +65,8 @@ LEG_MAX_FOV = 1.5
 
 
 def stable_localization(s: Session, m: KeyframeMap, *, frames: int = LOC_FRAMES, agree_deg: float = LOC_AGREE_DEG,
-                        prior: tuple[float, float] | None = None, where: str = "") -> tuple[Any, list[dict[str, Any]]]:
+                        prior: tuple[float, float] | None = None, where: str = "",
+                        slack_deg: float | None = None) -> tuple[Any, list[dict[str, Any]]]:
     """Localize up to ``frames`` fresh frames of the settled view; returns the better of
     the first two localizations that agree within ``agree_deg`` (else a failed result)
     and every frame's result. With ``prior`` the search starts near that pose."""
@@ -73,7 +74,7 @@ def stable_localization(s: Session, m: KeyframeMap, *, frames: int = LOC_FRAMES,
     ok: list[Any] = []
     for i in range(frames):
         frame = s.settled_or_new() if i == 0 else s.read()
-        loc = localize(m, s.aligner, frame.image, prior=prior) if prior is not None else localize(m, s.aligner, frame.image)
+        loc = localize(m, s.aligner, frame.image, prior=prior, slack_deg=slack_deg) if prior is not None else localize(m, s.aligner, frame.image)
         tried.append({k: loc.to_dict().get(k) for k in ("success", "pan", "tilt", "zoom", "inliers", "max_inliers")})
         if loc.success:
             for other in ok:
@@ -101,13 +102,14 @@ def near_localization(s: Session, m: KeyframeMap, near: tuple[float, float], *, 
                       trust_within_deg: float | None = None) -> LocalizationResult:
     """Where the settled view is, searched only near ``near``: one frame if it matches
     strongly (and within ``trust_within_deg``), else two that agree; never the whole map."""
-    loc = localize(m, s.aligner, s.settled_or_new().image, prior=near, enough_inliers=NEAR_STRONG_INLIERS)
+    loc = localize(m, s.aligner, s.settled_or_new().image, prior=near, enough_inliers=NEAR_STRONG_INLIERS,
+                   slack_deg=trust_within_deg)
     strong = loc.success and limits.count("localize.strong", loc.inliers, NEAR_STRONG_INLIERS)
     if strong and (trust_within_deg is None or geo.angular_distance((loc.pan, loc.tilt), near) <= trust_within_deg):
         s.log("localize_near", where=where, accepted=True, pan=loc.pan, tilt=loc.tilt, zoom=loc.zoom,
               inliers=loc.inliers, seconds=loc.seconds)
         return loc
-    return stable_localization(s, m, prior=near, where=where)[0]
+    return stable_localization(s, m, prior=near, where=where, slack_deg=trust_within_deg)[0]
 
 
 def confirmed_localization(s: Session, m: KeyframeMap, near: tuple[float, float] | None, *,
@@ -238,8 +240,10 @@ def goto_pose(
     res = visual_align(session, m.image(kf), model, anchor=anchor, focal_px=m.focal_wide_px * kf.zoom, tilt_deg=kf.tilt,
                        cfg=cfg, label="goto:visual")
     if res["status"] == "lost":
-        # failed alignment: relocalize globally before trusting dead reckoning again
-        rl, _ = stable_localization(session, m, where="goto:lost")
+        # failed alignment: relocalize before trusting dead reckoning again. Where the last leg
+        # ended is known if two frames agreed on it; the alignment has moved the camera by less
+        # than a picture since. The whole map only if nothing matches strongly there.
+        rl, _ = confirmed_localization(session, m, (loc.pan, loc.tilt) if loc.success else None, where="goto:lost")
         out["relocalized_after_lost"] = rl.to_dict()
         if rl.success:
             d_pan = pan_delta(m, rl.pan, target[0])

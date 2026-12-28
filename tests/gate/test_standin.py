@@ -232,8 +232,9 @@ def test_features_survive_a_file(easy, tmp_path, monkeypatch):
     assert aligner.align_features(again, b).homography == aligner.align_features(a, b).homography
 
 
-def test_spoiled_points_spoil_the_result(easy):
+def test_spoiled_points_spoil_the_result(easy, monkeypatch):
     """The matrix comes from the views in the pictures. It must still notice what happens to the points."""
+    monkeypatch.delenv("PTZ_TEST_SHAKE", raising=False)  # as above
     aligner = FeatureAligner()
     a, b = aligner.extract(easy.render(*A)), aligner.extract(easy.render(*B))
     clean = aligner.align_features(a, b)

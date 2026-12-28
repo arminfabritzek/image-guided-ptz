@@ -57,6 +57,28 @@ class FollowConfig:
     # half frame) after the zoom step
     zoom_keep_inside: float = 0.8
     max_seconds: float | None = None  # overall limit of one following run (None: until lost or stopped)
+    # aim where a steadily moving target will be at the next look. Off: it keeps walking
+    # targets nearer to the centre and costs hopping ones their size (docs/decisions.md)
+    lead: bool = False
+    # after following: zoom out in one go, look near the calculated direction, fast drive
+    # home; if a picture does not confirm it, the careful way home follows
+    fast_home: bool = True
+
+
+# A target counts as moving after this many boxes over this long, if it covered a good part
+# of the way in both halves of that time (one hop does not count) and clearly more than the
+# boxes scatter around the straight line.
+TRACK_BOXES = 6
+TRACK_MIN_BOXES = 3
+TRACK_MIN_S = 1.5
+TRACK_STEP_S = 0.3  # a fast detector's boxes in between add only scatter
+TRACK_MAX_AGE_S = 10.0
+TRACK_HALF_SHARE = 0.25
+TRACK_MIN_RATIO = 3.0
+# the aim lies at most this far beyond the box (fraction of the frame)
+LEAD_MAX_FRAME = 0.25
+ZOOM_GAIN_LIMITS = (0.33, 3.0)  # observed / predicted zoom change, as in the visits' zoom loop
+ZOOM_END_MARGIN = 1.05  # this near (factor) to the end of the zoom range a pulse teaches nothing
 
 
 @dataclass(frozen=True)
@@ -67,7 +89,9 @@ class Observation:
     cy: float  # box centre, fraction of the frame height (0 top, 1 bottom)
     area: float  # box area as a fraction of the frame area
     target_size: float  # wanted box area as a fraction of the frame area
-    t: float  # when the box arrived (clock of the rig)
+    # when the picture was taken if the caller told its age, else when the box arrived
+    # (clock of the rig)
+    t: float
 
     @classmethod
     def from_box(cls, box: tuple[float, float, float, float], frame_shape: tuple[int, ...], target_size: float,
@@ -104,6 +128,8 @@ class TargetSlot:
 
     def put(self, obs: Observation) -> None:
         with self._lock:
+            if self._obs is not None and obs.t < self._obs.t:
+                return  # an older picture whose analysis took longer
             self._obs = obs
             self._nothing_since = None
             self._times = (self._times + [obs.t])[-self.KEEP:]
@@ -149,16 +175,98 @@ class FollowState:
     zoom: float | None = None  # 1 = wide stop; None = unknown (then never zoom in)
     tilt: float = 0.0  # elevation estimate (deg), only for the image geometry
     zoom_max: float = 10.0
+    pan: float = 0.0  # map degrees if ``pose_known``, else counted from the start
+    pose_known: bool = False
+    zoom_gain: float = 1.0  # observed / predicted zoom change of this camera, learned on the way
     last_dir: dict[str, int | None] = field(default_factory=lambda: {"pan": None, "tilt": None})
     at_stop: dict[str, int] = field(default_factory=dict)  # axis -> direction blocked by an end stop
     stalls: dict[str, int] = field(default_factory=lambda: {"pan": 0, "tilt": 0})
 
 
-def plan_step(obs: Observation, state: FollowState, model: MotionModel, cfg: FollowConfig) -> list[Move]:
-    """Pulses for one box: centre it first, zoom only once it is centred."""
+class TargetTrack:
+    """Where the target was in the world, from the boxes and the camera's direction."""
+
+    def __init__(self) -> None:
+        self.points: list[tuple[float, float, float]] = []  # time, pan, tilt
+        self.gaps: list[float] = []  # between the last boxes that arrived, used or not
+        self.last_t: float | None = None
+
+    def saw(self, t: float) -> None:
+        """A box of a picture taken at ``t`` arrived (also one that is not used)."""
+        if self.last_t is not None and t > self.last_t:
+            self.gaps = [*self.gaps[-8:], t - self.last_t]
+        self.last_t = t
+
+    def add(self, obs: Observation, state: FollowState, model: MotionModel) -> None:
+        if self.points and obs.t - self.points[-1][0] < TRACK_STEP_S:
+            return
+        d_pan, d_tilt = _offset_angles(obs.offset, state, model)
+        self.points = [p for p in self.points if obs.t - p[0] <= TRACK_MAX_AGE_S][-(TRACK_BOXES - 1):]
+        self.points.append((obs.t, state.pan + d_pan, state.tilt + d_tilt))
+
+    def velocity(self) -> tuple[float, float] | None:
+        """Degrees per second (pan, tilt) of a target that moves steadily, else None."""
+        pts = self.points
+        if len(pts) < TRACK_MIN_BOXES or pts[-1][0] - pts[0][0] < TRACK_MIN_S:
+            return None
+        t = [p[0] - pts[0][0] for p in pts]
+        mid_t = sum(t) / len(t)
+        spread = sum((x - mid_t) ** 2 for x in t)
+        v, rest = [], 0.0
+        for k in (1, 2):
+            values = [p[k] for p in pts]
+            mean = sum(values) / len(values)
+            slope = sum((x - mid_t) * (y - mean) for x, y in zip(t, values, strict=True)) / spread
+            v.append(slope)
+            rest += sum((y - mean - slope * (x - mid_t)) ** 2 for x, y in zip(t, values, strict=True))
+        speed = math.hypot(*v)
+        way = speed * t[-1]
+        if speed < 1e-6 or way < TRACK_MIN_RATIO * math.sqrt(rest / len(pts)):
+            return None
+        along = [(p[1] * v[0] + p[2] * v[1]) / speed for p in pts]
+        middle = min(range(1, len(pts) - 1), key=lambda i: abs(t[i] - t[-1] / 2))
+        halves = (along[middle] - along[0], along[-1] - along[middle])
+        return (v[0], v[1]) if min(halves) >= TRACK_HALF_SHARE * way else None
+
+    def interval(self) -> float:
+        """Usual time between two boxes (s): one of the shorter gaps, because boxes that
+        came during a pulse were not looked at and the detector misses some."""
+        return sorted(self.gaps)[len(self.gaps) // 4] if self.gaps else 0.0
+
+
+def _offset_angles(offset: tuple[float, float], state: FollowState, model: MotionModel) -> tuple[float, float]:
+    """Pan and tilt from the camera's direction to a point of the frame (fractions from the centre)."""
+    return pixel_error_to_angles(offset[0] * model.width, offset[1] * model.height,
+                                 model.focal_wide_px * (state.zoom or 1.0), model.width, model.height, state.tilt)
+
+
+def _zoom_move(ln_zoom: float, state: FollowState, model: MotionModel, cfg: FollowConfig) -> list[Move]:
+    """One zoom pulse for ``ln_zoom``, sized by what earlier ones did (a setup without a
+    measured zoom does not know how far this camera zooms on after a stop)."""
+    direction = 1 if ln_zoom > 0 else -1
+    shortest = abs(model.zoom.ln_change(direction, MIN_PULSE_MS)) * state.zoom_gain
+    if shortest > 2.0 * abs(ln_zoom):
+        return []  # as for pan and tilt: close enough
+    dur = int(round(min(cfg.max_zoom_pulse_ms, max(MIN_PULSE_MS, model.zoom.duration_ms(ln_zoom / state.zoom_gain)))))
+    return [Move("zoom", direction, dur, model.zoom.ln_change(direction, dur) * state.zoom_gain)]
+
+
+def plan_step(obs: Observation, state: FollowState, model: MotionModel, cfg: FollowConfig, *,
+              velocity: tuple[float, float] | None = None, late_s: float = 0.0, interval: float = 0.0) -> list[Move]:
+    """Pulses for one box: centre it first, zoom only once it is centred. With a
+    ``velocity`` (deg/s) the aim is where the target will be at the next look
+    (``late_s``: age of the box now)."""
     zoom = state.zoom or 1.0
     focal = model.focal_wide_px * zoom
     ox, oy = obs.offset
+    if velocity is not None:
+        # half the time to the next look: the target is then as far behind the centre
+        # before the look as ahead of it after the pulses
+        ahead = late_s + 0.5 * (cfg.max_pulse_ms / 1000.0 + cfg.frame_delay_s + interval)
+        scale = model.px_per_deg(zoom)
+        ox += max(-LEAD_MAX_FRAME, min(LEAD_MAX_FRAME, velocity[0] * math.cos(math.radians(state.tilt)) * ahead
+                                       * scale / model.width))
+        oy -= max(-LEAD_MAX_FRAME, min(LEAD_MAX_FRAME, velocity[1] * ahead * scale / model.height))
     d_pan, d_tilt = pixel_error_to_angles(ox * model.width, oy * model.height, focal, model.width, model.height,
                                           state.tilt)
     px_per_deg = focal * math.pi / 180.0
@@ -187,7 +295,8 @@ def plan_step(obs: Observation, state: FollowState, model: MotionModel, cfg: Fol
     if ln_zoom > 0:
         if state.zoom is None:
             return []  # zoom unknown: never zoom in blind
-        ln_zoom = min(ln_zoom, math.log(state.zoom_max / zoom))
+        # not below 0: a pulse may have passed the limit, and zooming out for that would swing for ever
+        ln_zoom = min(ln_zoom, max(0.0, math.log(state.zoom_max / zoom)))
         # an off-centre box (held at an end stop) must stay in the frame
         for off in off_centre.values():
             if abs(off) > 1e-9:
@@ -196,9 +305,7 @@ def plan_step(obs: Observation, state: FollowState, model: MotionModel, cfg: Fol
         ln_zoom = max(ln_zoom, math.log(1.0 / zoom))  # not past the wide stop
     if abs(ln_zoom) < 0.02:
         return []
-    dur = int(round(min(cfg.max_zoom_pulse_ms, max(MIN_PULSE_MS, model.zoom.duration_ms(ln_zoom)))))
-    direction = 1 if ln_zoom > 0 else -1
-    return [Move("zoom", direction, dur, model.zoom.ln_change(direction, dur))]
+    return _zoom_move(ln_zoom, state, model, cfg)
 
 
 def observe_response(state: FollowState, cfg: FollowConfig, pending: list[Move],
@@ -234,7 +341,7 @@ class Follower:
 
     def __init__(self, session: Any, model: MotionModel, source: Any, cfg: FollowConfig | None = None, *,
                  state: FollowState | None = None, stop_event: threading.Event | None = None,
-                 on_step: Callable[[dict[str, Any]], None] | None = None) -> None:
+                 on_step: Callable[[dict[str, Any]], None] | None = None, still_since: float | None = None) -> None:
         self.s = session
         self.model = model
         self.source = source
@@ -243,11 +350,15 @@ class Follower:
         self.stop_event = stop_event or threading.Event()
         self.on_step = on_step
         self.steps: list[dict[str, Any]] = []
+        # the camera has not moved since then: boxes from before the start count too
+        self.still_since = still_since
+        self.track = TargetTrack()
+        self.pose_before: tuple[float, float, float] | None = None  # pan, tilt, zoom before the last pulses
 
     def run(self) -> dict[str, Any]:
         s, cfg, clock = self.s, self.cfg, self.s.clock
         t0 = clock.now()
-        ready_at = t0  # boxes that arrived before this are not used
+        ready_at = t0 if self.still_since is None else self.still_since  # older boxes are not used
         last_used: float | None = None
         last_seen: float | None = None
         before: Any = None  # camera image before the last pulses
@@ -268,16 +379,24 @@ class Follower:
                     reason = "time limit"
                     break
                 obs = self.source.latest()
+                if obs is not None:
+                    self.track.saw(obs.t)
                 if obs is not None and obs.t >= ready_at and (last_used is None or obs.t > last_used):
                     last_used = last_seen = obs.t
                     step: dict[str, Any] = {"t": now, "cx": obs.cx, "cy": obs.cy, "area": obs.area}
                     if before is not None and pending:
                         step["response"] = self._measure(before, pending, zoom_before)
                     before, pending = None, []
-                    moves = plan_step(obs, self.state, self.model, cfg)
+                    self.track.add(obs, self.state, self.model)
+                    velocity = self.track.velocity() if cfg.lead else None
+                    moves = plan_step(obs, self.state, self.model, cfg, velocity=velocity, late_s=now - obs.t,
+                                      interval=self.track.interval())
+                    if velocity is not None:
+                        step["velocity"] = [round(v, 3) for v in velocity]
                     if moves:
                         before = s.read().image  # the view before the pulses: measure what they did
                         zoom_before = self.state.zoom
+                        self.pose_before = (self.state.pan, self.state.tilt, self.state.zoom or 1.0)
                     for i, mv in enumerate(moves):
                         if i:
                             clock.sleep(cfg.inter_axis_pause_s)
@@ -301,7 +420,8 @@ class Follower:
         finally:
             s.driver.stop()  # whatever happened above, the camera does not keep moving
         return {"reason": reason, "seconds": clock.now() - t0, "pulses": pulses, "steps": len(self.steps),
-                "zoom": self.state.zoom, "end_stops": dict(self.state.at_stop)}
+                "zoom": self.state.zoom, "end_stops": dict(self.state.at_stop),
+                "pose": [self.state.pan, self.state.tilt] if self.state.pose_known else None}
 
     def _measure(self, before: Any, pending: list[Move], zoom_before: float | None) -> dict[str, Any]:
         """What the last pulses did, measured on two camera frames (the background, not
@@ -314,12 +434,22 @@ class Follower:
         h, w = after.shape[:2]
         out = observe_response(self.state, self.cfg, pending,
                                (abs(r.pixel_dx) / w, abs(r.pixel_dy) / h) if ok else None)
+        if ok and self.pose_before is not None:
+            self._correct_pose(r.pixel_dx, r.pixel_dy, pending)
         zm = [mv for mv in pending if mv.axis == "zoom"]
         if zm and zoom_before is not None:
             # against what the pulse should do, not flat: a pulse of 1 s can zoom by more than 2
             fits = ok and zoom_match_ok(r) and 0.5 < r.scale / math.exp(zm[0].predicted) < 2.0
             if fits and (r.scale > 1.0) == (zm[0].direction > 0):
                 self.state.zoom = min(self.state.zoom_max * 1.25, max(1.0, zoom_before * float(r.scale)))
+                ratio = math.log(float(r.scale)) / zm[0].predicted if zm[0].predicted else 0.0
+                ends = (self.state.zoom, zoom_before * math.exp(zm[0].predicted))
+                # a pulse that ran (or should have run) into the end of the zoom range says
+                # nothing about how far one goes
+                free = ZOOM_END_MARGIN < min(ends) and max(ends) < self.state.zoom_max / ZOOM_END_MARGIN
+                if free and abs(zm[0].predicted) > 0.04 and ratio > 0:
+                    low, high = ZOOM_GAIN_LIMITS
+                    self.state.zoom_gain = min(high, max(low, self.state.zoom_gain * ratio**0.75))
                 out["zoom"] = {"measured_scale": round(float(r.scale), 4), "predicted_ln": round(zm[0].predicted, 4)}
             else:
                 out["zoom"] = {"measured_scale": None}  # keep the open-loop estimate
@@ -327,6 +457,7 @@ class Follower:
 
     def _book(self, mv: Move) -> None:
         st = self.state
+        reversal = st.last_dir.get(mv.axis) not in (None, mv.direction)
         if mv.axis == "zoom":
             if st.zoom is not None:
                 st.zoom = min(st.zoom_max, max(1.0, st.zoom * math.exp(mv.predicted)))
@@ -336,10 +467,34 @@ class Follower:
             if st.at_stop.get(mv.axis) not in (None, mv.direction):
                 st.at_stop.pop(mv.axis)  # driving away from the stop
         st.last_dir[mv.axis] = mv.direction
+        angle = mv.direction * self.model.fit_for(mv.axis, mv.direction, reversal=reversal,
+                                                  zoom=st.zoom or 1.0).angle(mv.duration_ms)
         if mv.axis == "tilt":
-            fit = self.model.fit_for("tilt", mv.direction, zoom=st.zoom or 1.0)
-            st.tilt += mv.direction * fit.angle(mv.duration_ms)
+            st.tilt += angle
+        else:
+            st.pan += angle
+
+    def _correct_pose(self, dx: float, dy: float, pending: list[Move]) -> None:
+        """The direction from the background's shift instead of the calculated angle, unless
+        the shift is far beyond what the pulses can do (a false match)."""
+        assert self.pose_before is not None
+        st = self.state
+        pan, tilt, zoom = self.pose_before
+        d_pan, d_tilt = pixel_error_to_angles(dx, dy, self.model.focal_wide_px * zoom, self.model.width,
+                                              self.model.height, st.tilt)
+        for mv in pending:
+            if mv.axis == "zoom":
+                continue
+            moved = -(d_pan if mv.axis == "pan" else d_tilt)
+            size = self.model.width if mv.axis == "pan" else self.model.height
+            limit = 1.5 * mv.predicted * size / self.model.px_per_deg(zoom) + 0.5
+            if not -0.5 <= moved * mv.direction <= limit:
+                continue
+            if mv.axis == "pan":
+                st.pan = pan + moved
+            else:
+                st.tilt = tilt + moved
 
 
-__all__ = ["FollowConfig", "FollowState", "Follower", "Move", "Observation", "TargetSlot", "observe_response",
-           "plan_step"]
+__all__ = ["FollowConfig", "FollowState", "Follower", "Move", "Observation", "TargetSlot", "TargetTrack",
+           "observe_response", "plan_step"]

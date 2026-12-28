@@ -41,7 +41,7 @@ into the table together with its repair.
 
 `pytest tests/gate --ignore=tests/gate/vision --pulses FILE` writes down every pulse. On GitHub the job
 `same` compares these lists between the machines, and between a normal and an imitated older processor. Any
-difference is red, even when every test passed. `ci.yml` does this for Linux and decides; `macos.yml` compares
+difference is red, even when every test passed, and so are fewer than 1250 tests on a machine. `ci.yml` does this for Linux and decides; `macos.yml` compares
 a Mac with a Linux machine, and says "No runner, nothing proven" when GitHub had no Mac. At home: `python3 tools/compare_pulses.py A B`.
 
 ## Settings

@@ -1003,20 +1003,22 @@ The speed at zoom is the slope of a line through short and long pulses. Long one
 direction, short ones not: one wrong match gave 1.7 instead of 3.25 deg/s, marked valid. A short pulse of less than
 half or more than twice the median of all short ones of the axis is now left out. On a real camera they were 0.75 to
 1.12 of the median (32 pulses). A wrong one inside that band stays and moves the speed by up to about 11 %, on top of the 6 % that pan reads low at tilt -20.
-Open for 0.4.0: a pulse is measured without its direction, so a match that says "the other way" counts as a move forward.
+Still open in 0.4.0: a pulse is measured without its direction, so a match that says "the other way" counts as a move forward.
 Test: `tests/gate/test_zoom_short_pulses.py`.
 
-Open for 0.4.0, found with seeds 0 to 99; each is reported honestly or corrected by a later picture:
+Found with seeds 0 to 99; each is reported honestly or corrected by a later picture. Where they stand in 0.4.0:
 - while the zoom speed is measured, the camera drifts from level to level (seed 58: from 2.5 to 1.1 deg below the
-  upper stop), so the margin of 3 deg to a stop is used up. The level then fails and the next spot measures it;
+  upper stop), so the margin of 3 deg to a stop is used up. Mostly closed: the level is repeated once per spot, further
+  from the stop ("a zoom level that crept into a stop is measured again"). If that fails too, the next spot measures it;
 - a single zoom spot 2 deg above the lower stop ends in "zoom incomplete" (seed 78): the map's range stops above
-  the real stop, so the setup does not know how near it is;
-- a first pulse that starts in the gear slack and is longer than about twice the slack is never suspect. The move
+  the real stop, so the setup does not know how near it is. Still open: the repeat after a stop helps only where
+  the range stage found the stop;
+- open: a first pulse that starts in the gear slack and is longer than about twice the slack is never suspect. The move
   is then believed to be longer by up to the whole slack (3 deg in the simulator: 6 of 9 deg went, 9 believed),
   until the next picture is found on the map. The picture already shows the shorter way, but `move_by` does not
   use it.
 
-Open: the `zoomcheck` command makes one long pulse per direction and cannot notice a wrong match on it (1.06 instead
+Still open in 0.4.0: the `zoomcheck` command makes one long pulse per direction and cannot notice a wrong match on it (1.06 instead
 of 0.36 in the simulator). `long_confirmed` says so per axis. With `update_calibration` the result is still
 written, also when it is not `valid`. The setup measures three rounds and is not affected.
 
@@ -1039,9 +1041,11 @@ from the last known direction says that somebody else moved the camera. Without 
 engaged gears teaches.
 Tests: `tests/gate/test_fast_drive.py`, `test_the_first_move_...` to `test_gears_count_as_engaged_...`.
 
-Open for 0.4.0, found in the same review; the picture at the end corrects each of them:
+Found in the same review and still open in 0.4.0; the picture at the end corrects each of them:
 - in the simulator a new command ends the coasting of the axis before. A pan move with a tilt move right behind it
-  is 1.2 deg short, and 13 deg teach a factor of 0.91. To be looked at on a real camera first;
+  is 1.2 deg short, and 13 deg teach a factor of 0.91. Since 0.4.0 the corrections and the fine way home wait 0.3 s between
+  the axes ("the way home no longer swings around its goal"); the fast drive itself does not. To be measured on a real
+  camera first;
 - somebody turning the camera back by less than 2 deg is not noticed, and its slack can still be taken for slowness;
 - the factor is applied after the slack is taken off, so a reversal of a slow camera falls up to 0.9 deg short;
 - a way home that fails before the camera is located does not report its directions.
@@ -1074,23 +1078,26 @@ Found by the campaign (`drives`, seed 77). The map of six views lay 3.6 deg besi
 simulator, all views by about the same amount. In 150 simulated maps of this kind the worst view was more than
 1 deg off in 28 and more than 2 deg in 5, at most 4.1. The version before builds the same maps. Drives and places
 follow the map and end where it shows them, so a click on the map is not affected. Wrong are the numbers for pan
-and tilt, and what is calculated from them near an end stop. To be looked at for 0.4.0: which of the first
-moves of the map session loses these degrees.
+and tilt, and what is calculated from them near an end stop. 0.4.0 changes nothing here: in its campaign the worst view
+of a map was again up to 4.1 deg off, and 84 of 100 maps of `drives` were within 1 deg at every view, exactly as with
+0.3.0. Still to be looked at: which of the first moves of the map session loses these degrees.
 
-## Open: a map can have a break that nobody is told about
+## Open: a view confirmed from far aside stays thin
 
-Found on a real camera on 26 December 2026, in a map made two days before. Every drive across one zone about
-15 deg wide ended its first move about 8 deg off in tilt (unless it ended at the upper end stop) and up to 18 deg
-short in pan. Drives on either side of it did not. The map itself shows the cause: two neighbouring views there
-match with 193 points, but the map holds them 9.9 deg apart from what the picture says, another pair 19.8 deg. The
-pairs were rejected ("disagrees with the localized poses") and nothing more came of it.
-Drives still arrive, because the picture at the end corrects them: 28 of 28 clicks that day, 27 of them checked on
-the pictures against the whole map, 0.0 to 2.8 deg from the clicked spot. They need one correction more.
-The break also teaches the fast drive: moves across it look 27 % slow, the others 19 % (medians). The factor
-went up and down between 0.74 and 0.97. Giving short moves less weight was tried on the recorded moves of three days:
-the mean error of the long ones falls from 7.7 to about 7.1 %. That does not repair the cause, so the rule stays.
-For 0.4.0: name such a break when the map is made, and measure those views again or solve the map with the
-rejected pairs in it.
+A learned view keeps only the points that the confirming look shows again. A look from far aside shows only part of
+the picture, so only that part is kept, for good: in the simulator a look 16 deg aside left 136 of 358 points (seed 53).
+The view is right and is used, but it helps less: 135 matching points on the next visit instead of 160 to 190.
+A later look from nearby does not fill it up. The test of the drives now takes the confirming look beside the
+waiting picture; its limit stays. Not decided in 0.4.0: wait for a nearer look, or add points later.
+
+## Open: the way out rules out only a zoom from the map that is far too low
+
+When no picture tells the start zoom, the zoom the map gave is logged as the start zoom. The series of zoom pulses is
+calculated from it, so a zoom that is far too low (about half or less) ends short of the stop and is dropped. One that
+is less wrong is logged (2.5 at a true 4.0), and one that is too high as well, because the camera then simply stands at
+the stop. The way home still ends near the true zoom, as it aligns with the start picture: from 2.5 at 4.30, from the
+right 4.0 at 3.69, both within what the shortest zoom pulse coasts. Without any start zoom it stays at the wide stop
+and says that it could not verify the return.
 
 ## Open: tilt speed at 4x is uncertain on a camera that does not slow down at zoom
 
@@ -1102,7 +1109,8 @@ still right within 15 %, 400 ms within 20 %, 800 ms within 30 %. Corrections use
 gear slack first. With a bad table a zoomed view needs 4 to 6 corrections instead of 2 to 3 and ends up to 22 px off;
 a visit allows 24. All 7 tables tried still ended aligned. Up to 2.6x, and in pan, the speed is right within 24 %.
 The SV3C slows down at zoom and should be less affected; that was not measured.
-For 0.4.0: a longer pulse split into parts with a look between, or a speed held near that of the level below.
+Not repaired in 0.4.0. What could help: a longer pulse split into parts with a look between, or a speed held near that
+of the level below.
 `test_zoom_speed.py` keeps the fault as a known failure.
 
 ## Open: a half-covered start view is not always recognised
@@ -1110,4 +1118,790 @@ For 0.4.0: a longer pulse split into parts with a look between, or a speed held 
 The setup rejects a start view with too few features (density below 0.6 of the map). In the simulator, with
 a featureless sector over more than half of the start view, it still accepts 2 of 12 worlds with the
 end-stop model `camera` and 1 of 12 with `motor`. The limit stays as it is: normal start views begin at
-0.58, and a new rule needs pictures of real cameras.
+0.58, and a new rule needs pictures of real cameras. Counted again for 0.4.0 (12 worlds, seeds 1 to 12):
+1 with `camera` and 2 with `motor`, at 0.61 to 0.68. Still open.
+
+## 0.4.0: a patrol that ended badly returns 2
+
+`image-guided-ptz places patrol` returned 0 for every end but Ctrl-C, also when the camera was not at home: 0.3.0 had
+turned the error of a patrol that finds it too dark for the way home into a report, and a script that looks only at the
+exit code no longer noticed. Now it returns 2, as `places home` and `places visit` do, when
+- the patrol did not end at home: too dark for the way, a safety stop, or a way home that no picture confirmed;
+- too many visits in a row failed, also if the camera got home.
+
+An ordinary end stays 0, also with a missed place in it or when dusk ended the patrol and the camera got home. Ctrl-C
+stays 130, whatever the way home did. Test: `tests/gate/test_places_cli.py`.
+
+## After 0.3.0: a wrong zoom match against the direction of the pulse
+
+A zoom step is measured against the picture before and against the wide view. After a zoom-in the match with
+the wide view was once believed although it said the camera had zoomed out (x86_64, one of 144 simulated
+setups: a false match). The zoom loop then worked with a wrong zoom and the level at 3.8x was lost. A match
+that contradicts the direction of the pulse by more than 5 % is ignored now. (0.3.0 got the same repair before
+its release, see "a zoom match against the direction of the pulse is no measurement".)
+
+This makes a wrong zoom rarer, not impossible: of 72 more simulated setups 2 still saved a close-up with a wrong
+zoom. Close-ups at 5x stay unreliable on both processors: about three of four visits hit on x86_64 (54 of 71
+before, 53 of 70 after) and 14 of 24 on arm64 (before). At 3.5x and below it is nine of ten or more on x86_64.
+
+## After 0.3.0: long and short zoom pulses, by their real length
+
+The setup measures the pan/tilt speed at a zoom level from a line through short (80 ms) and long pulses. Where
+a camera does not slow down at zoom, the long pulse is halved down to 200 ms so that the picture still
+matches. A simulated network camera on Linux x86_64 at three times the speed never got its Stop earlier than
+145 ms (camera time) after the move, so its 80 ms pulses lasted 145 ms, the 200 ms pulses 205 ms, and less
+than 0.1 s between them is no line. The level failed every time, also when measured again:
+
+| Setups that measured every level | before | after |
+|---|---|---|
+| x86_64, 3 times the speed | 0 of 6 | 8 of 8 |
+| x86_64, normal speed | 4 of 4 | not repeated |
+
+At normal speed the 80 ms pulses last 81 ms, so a station is not affected by the processor. A connection that
+needs more than about 80 ms from move to Stop would have been. The long pulse now stays 120 ms longer than the
+short ones really were. The limit of 0.1 s for a line is unchanged.
+
+## After 0.3.0: a second look before an end stop is reported
+
+A pulse that hardly moves the picture was an end stop. Right after a change of direction it can be the play in
+the gears, and in front of a plain wall a false match. Now a second picture of the same view is compared, then
+one more short pulse goes the same way; only if the camera stands still again is it an end stop. An unmatched
+picture counts as standing still.
+
+168 free moves and about 20 real stops per row, 12 image noises, simulator:
+
+| End-stop model, camera | false stops before | after | real stops missed | time against the stop |
+|---|---|---|---|---|
+| camera, usual gear play | 0 | 0 | 0 | 1.8 -> 2.1 s |
+| camera, play x1.6 | 2 | 0 | 0 | 2.0 -> 2.2 s |
+| camera, play x2.2 | 6 | 0 | 0 | 2.1 -> 2.1 s |
+| motor, play x1.6 | 2 | 0 | 0 | 1.9 -> 2.0 s |
+| motor, play x2.2 | 6 | 0 | 0 | 1.9 -> 2.0 s |
+| motor, plain wall | 1 | 0 | 0 | 1.8 -> 2.0 s |
+
+Wind moves the picture, too. Looking steeply down, where a pan hardly moves it, the first version of this check
+took jitter for a camera that is free and pushed up to 7.0 s into the stop instead of 2.0 s. So:
+
+- the picture counts as moved only if two frames (three after the short pulse) say so, by at least 10 px and
+  half of what is expected;
+- the short pulse is as long as its 30 px need at this tilt, at most 0.8 s;
+- where even that would not show (a pan at 75 degrees down in the simulator) there is no extra pulse and the
+  first impression stands, as in 0.3.0;
+- two pulses in a row that seemed still and were cleared are a stop all the same. A camera that sways at its stop
+  passes every check: with 16 px of sway and 2.2 times the usual gear play it pushed for up to 14.5 s, now 5.9 s,
+  with as many false stops as before (2 in 224 moves). A pulse that shows its motion at once starts the count again.
+
+60 pans into the stop per row, simulator, longest time against it:
+
+| Tilt, jitter of the match | 0.3.0 | now |
+|---|---|---|
+| -8 deg, 3 px | 2.0 s | 2.5 s |
+| -8 deg, 6 px | 2.0 s | 2.5 s |
+| -60 deg, 3 and 6 px | 2.0 s | 2.8 s |
+| -75 deg, 6 px | 2.0 s | 2.0 s |
+
+This also repairs a known failure of the simulator tests ("OpenCV 5"): the bring-up's return to a zoomed start
+view ended 1.17 deg off in tilt, because a pulse eaten by the gear play was taken for an end stop. Over 24 image
+noises it ended within the test's 1 deg in 9 runs before and in 24 now; the test counts again.
+
+The price is one more pulse of a few tenths of a second into a real stop. Alternative: compare the second
+picture only; that does not help with gear play.
+
+## After 0.3.0: a focus of its own for a place
+
+Why: zoomed onto a near object, the autofocus often goes for the scenery behind it.
+
+- The focus rectangle is separate from the rectangle of the place: the place is what should be in the picture,
+  the focus rectangle what has to be sharp.
+- One sweep from near to far; the best position must be 1.3 times as sharp as the middle of the sweep, else
+  there is nothing to focus on and nothing is stored.
+- A camera with absolute focus positions gets the position. One with focus moves only gets a number of steps,
+  always counted from the same end, so play in the lens gear acts the same way each time.
+- A visit checks the view with the autofocus on, because the reference pictures were taken that way, and sets
+  the focus last. Such places do not use the fast visit.
+- The autofocus is switched back on before every drive and at the end. It stays owed until the camera confirms
+  it: `autofocus_off.json` in the setup folder is written before the autofocus is switched off and removed after
+  the confirmation. A lost request is repeated by the next session, a killed program's by the next program (also
+  by a setup). A camera without such a place never gets a focus command.
+- Some cameras may switch the autofocus on and never report it. That would cost 1.5 s in every session and keep
+  `focus_held_or_owed` true for good. After three commands in a row that were accepted without an error the command
+  counts as done (`autofocus_unconfirmed.json` keeps the number, event `autofocus_unconfirmed`), also after later
+  visits, until the camera confirms one. A failed request says nothing about the camera and is not counted. A camera
+  that has no focus commands is owed nothing: the marker is removed.
+- `focus_held_or_owed` tells whether pictures may show a fixed focus; nothing should be learned from them.
+- `current_pose(measure=True)` ends a held focus: it looks at the scenery, which needs the autofocus.
+- An ONVIF focus move returns at once while the lens still travels. The driver asks the imaging service until the
+  lens stands still. A camera without such a status, or one that always answers the same, gets the time a slow
+  lens (15 s from end to end) needs for the distance.
+- The guard watches while a patrol stays at the place, because a camera that accepts "autofocus off" may still
+  focus. It does not run after a single `go_to()`, nor where the focus was not set or has been given up.
+
+| Default (`focus.py`) | Value | Why |
+|---|---|---|
+| look at the rectangle | every 5 s | one picture each; the lens does not move |
+| clearly less sharp | below 60 % of what this visit started with | the measure does not depend on the brightness |
+| for | 20 s | something passing or a gust in the rectangle is gone by then |
+| set again | at most once in 15 min per place | wear, and an autofocus that keeps taking over cannot be beaten |
+| counts as needed | only if the rectangle got 1.2 times sharper | else the scene changed, not the focus |
+| give up | at least 6 visits in 24 h, half of them needed it | the place then uses the autofocus and says so |
+
+The focus setting made on arrival does not count for the 15 minutes or for giving up.
+
+Simulator, near object with the scenery behind it, 5 visits without and 8 with a focus of its own: sharpness
+of the rectangle 2.7 with the autofocus, 17.9 with stored steps, 18.3 with a stored position (worst visit
+16.5); every visit found its view. A visit takes 12 s longer with steps, no longer with positions. Finding
+the focus takes about two minutes with the drive to the place, 40 to 65 s of it for the sweep (lens with 6 s
+from end to end).
+
+Focus commands are in a client of their own (`drivers/onvif_focus.py`), created only when a focus is used. The
+PTZ client still has none, and its test for dangerous operations is unchanged. Alternative: methods in the PTZ
+client; that would have meant weakening that test.
+
+## After 0.3.0: following moving targets
+
+- Known start: `start=(pan, tilt, zoom)` and `age_s`. Following then moves at once instead of finding out the
+  zoom first, and boxes from before the camera stood still are left out exactly.
+- Lead: a target that covered a good part of its way in both halves of the last seconds counts as moving. The
+  aim is then where it will be half-way to the next look, at most a quarter of the picture away.
+- Zoom pulses are sized by what the last ones did (between 0.33 and 3 times the expected change). A pulse near
+  either end of the zoom range teaches nothing: it stops at the end, whatever its length.
+- The way home: one zoom-out by calculation, a look near the calculated direction, the fast drive, one check on
+  the home picture. If a picture does not confirm it, the careful way home follows.
+- Accuracy of that way home: it ends with a closer alignment (4 instead of 6 px), and its pixel limits are for
+  pictures 800 px wide and scale with the width. 24 ways home from 1.5x to 4x on 400 px pictures, distance from
+  the start view, median / 9 of 10 / largest: 0.42 / 0.61 / 0.62 degrees in 15 s (median); the careful way 0.32 /
+  0.52 / 0.57 degrees in 42 s. With unscaled limits it was 1.04 / 1.67 / 1.82 degrees in 11 s. `residual_deg` in
+  the result is what the last picture says.
+
+Comparison with a box detector in the loop, medians of 18 runs on x86_64 (6 noises, one box every 0.4, 1 and
+2 s; the caller passes `age_s` and `start`). 0.3.0 -> now, in brackets with `lead=True`; "sized" is the share of
+the time in which the box has about the wanted size:
+
+| Camera, target | first centred s | centred % | sized % | home after s |
+|---|---|---|---|---|
+| even speed, sits | 11 -> 8 (8) | 82 -> 87 (87) | 56 -> 60 (60) | 41 -> 23 (22) |
+| even speed, hops | 11 -> 8 (8) | 58 -> 58 (58) | 38 -> 39 (32) | 44 -> 20 (21) |
+| even speed, walks | 9 -> 6 (6) | 64 -> 72 (81) | 0 -> 0 (0) | 38 -> 16 (17) |
+| even speed, flies on | 11 -> 8 (8) | 32 -> 50 (50) | 4 -> 12 (12) | * |
+| slow when zoomed, sits | 10 -> 6 (6) | 84 -> 90 (90) | 66 -> 73 (73) | 37 -> 17 (16) |
+| slow when zoomed, hops | 10 -> 6 (6) | 45 -> 44 (45) | 32 -> 40 (27) | 37 -> 15 (15) |
+| slow when zoomed, walks | 7 -> 4 (4) | 52 -> 53 (82) | 0 -> 0 (0) | 30 -> 14 (14) |
+| slow when zoomed, flies on | 10 -> 6 (6) | 29 -> 64 (64) | 12 -> 33 (33) | * |
+
+\* Not comparable: with 0.3.0 the camera was usually home already when the target left for good.
+
+The lead is off by default. It keeps a walking target nearer to the centre and costs a hopping one its size, on
+both cameras (39 -> 32 % at even speed, 40 -> 27 % when slow at zoom): several hops the same way look like steady
+motion, the aim goes ahead and the zoom comes later. Small animals mostly hop. Stricter rules for "steady"
+(4 or 5 boxes, a larger share in both halves) gave the size back and took the gain for walking targets away. The
+test on a real camera decides again; who follows walking targets sets `FollowConfig(lead=True)`.
+
+Tried and left out:
+- Zooming out so that the camera keeps up with the target: a walking target on the slow camera was then centred
+  73 % of the time instead of 85 %.
+- A search after a loss (two short pulses along the last motion, one zoom-out before the timeout): a target
+  that flies on was found again 1 to 2 s sooner, in the other scenes nothing changed or a resting target had
+  the wanted size less often (64 -> 52 %, slow camera 75 -> 55 %). Holding still stays.
+
+## After 0.3.0: more zoom rows where the speed jumps
+
+The setup measures the pan/tilt speed every 0.1x from 1.8x to 2.2x and at 3.8x. Between the wide view and 1.8x
+and from 2.2x to 3.8x the model draws a straight line. After the planned levels the setup now looks for the two
+neighbours between which a 400 ms pulse changes its angle most. More than 1.35 times: one more level in the
+middle, at most three in all. If the new row lies within 15 % of the straight line, the speed changes evenly
+there and the gap is done. A level that fails is left out; the table is complete without it, and no other spot
+is visited for it.
+
+Error of the model's pulse angle from 1.05x to 4.5x (median of 4 setups; before on x86_64, after on arm64):
+
+| Simulated camera | 90 % of the errors below | largest error | extra rows | setup |
+|---|---|---|---|---|
+| speed step at 1.4x | 36 -> 8 % | 55 -> 51 % | 2 | 42 -> 48 min |
+| speed step at 2.8x | 57 -> 7 % | 81 -> 31 % | 2 | 40 -> 46 min |
+| like the SV3C | 8 -> 7 % | 13 -> 12 % | 1 | 43 -> 47 min |
+| slows down evenly | 10 -> 10 % | 20 -> 26 % | 2 | 41 -> 47 min |
+| does not slow down | 6 -> 8 % | 7 -> 9 % | 0 | 39 -> 41 min |
+
+The largest error stays right at the step, where any line between two rows is wrong. On a camera without a step
+the extra rows cost some minutes once and bring nothing. Each one takes 2 to 4 minutes.
+
+The complete table is written to `calibration.yaml` before the first extra row, and every try is noted before it
+begins. Whatever ends an extra row (darkness, a lost connection, a stop) costs that row only: the stage ends with
+the table it has.
+
+Tried and left out: planning a time part by how long the levels before really took instead of a fixed three
+minutes. With parts of 600 and 900 s the setup needed 7 and 4 parts before and after: it already measured up to
+five levels per part, and a level takes about two minutes.
+
+## After 0.3.0: automatic map improvement
+
+Why: a map from autumn located 48 of 190 pictures of the same scene in snow. API:
+docs/map-learning.md. The idea (further views per condition, the original always kept) comes
+from the unmerged simulator-only branch of 11 December; the code is new.
+
+- **An overlay, not a changed map.** Everything learned is in `<data-dir>/learned/`.
+  `map.json`, `places.json` and the setup pictures are never written, so taking everything
+  back is deleting that overlay, and an older version of the package simply ignores it. The
+  alternative, versions inside `map.json`, could not promise that. A new setup makes the
+  overlay void (fingerprint of the setup's positions).
+- **Off by default**, and then the search does not even look at it.
+- **The setup's views come first.** Learned ones are tried only while no setup view matches
+  with 100 points. Near a pose at most four are tried.
+- **A learned view answers only where the setup map does not**, or says the same as its weak
+  match (within 3 degrees) with more points. Where the two contradict, the setup's answer
+  stands. Near a pose it also has to agree with the calculated end of the drive. Two learned
+  views that contradict each other say nothing.
+- **Positions come from the setup map alone**, never through another learned view. The
+  first version allowed four generations and eight measured steps in a row; errors added up
+  to 5 to 8 degrees, and one such view then gave dozens of wrong answers. It also makes undo
+  exact: nothing else rests on an entry. Drives that a learned view located do not change
+  the drive factors either, and a place created that way is marked.
+- **Nothing is learned from one picture.** It waits until a look at least ten minutes later,
+  located without it and turned by at least a tenth of a picture, shows the same scene at the
+  same position. The mean of the two measured positions is stored. Ten minutes also have to
+  pass on the clock nobody sets: a small computer without a battery clock jumps by years.
+- **Two looks located by the setup map, or a strong one.** One of the two may be measured by
+  a step from a picture beside it if the setup map locates the other with 100 points; weak
+  views that agree are not enough for that. Two steps from the same region share what is askew in the
+  map there: they agree and are wrong together, and the number of points does not show it (a
+  single step was more than 4 degrees off in 3 of 100 cases, also with 250 points). Without
+  this rule 3 of 10 fresh random seeds had up to 11 more wrong answers on the autumn map.
+- **Only points that moved along with the scene are kept.** Drops on the lens lie at the same
+  pixel in every picture. In the first version, dirt over 18 % of the picture taught a view
+  that afterwards "recognised" every direction and sent the camera up to 37 degrees away. The
+  same rule removes burnt-in text and whatever stood there only once. The price: a camera
+  that only ever looks in exactly the same directions learns no new map views, only
+  pictures of its places.
+- **What counts as a confirmed position**: one match of 100 points (false ones had 15 to 80
+  on a real camera), or two different setup views that agree within 1.5 degrees; no other
+  view may say otherwise nearly as strongly; and the calculated end of the drive has to be
+  within 6 degrees, however long the drive was.
+- **The matching points must lie across the picture**, over at least half of its width (2nd to
+  98th percentile, all agreeing setup views together). A large object that was moved a few
+  degrees and is free of snow, while the rest is under snow, matches strongly, and every
+  setup view that shows it says the same wrong direction. In the simulator (objects of 20
+  and 28 of 58 degrees, moved by 5.5 or 7) that taught a wrong view in 11 of 30 runs, with
+  up to 42 of 48 searches wrong after the object was gone; now in none. The picture a step is
+  measured from has to pass the same test. Still open: an object that fills most of the
+  picture (40 of 58 degrees: 2 of 10 runs learned a view 7 degrees off).
+- **A match must look like a turn of the camera.** Turning by an angle a changes the scale in
+  the middle of the picture by cos(a)^-1.5. Right matches on real pictures were within 0.02
+  of that (ln, 5th to 95th percentile). Of the autumn map's matches with 40 to 60 points, 4
+  of 312 within 0.02 were wrong, 14 of 53 between 0.02 and 0.04.
+- **The step across a sudden change.** After snow overnight the map confirms almost no
+  position. A look is therefore also measured against one that the setup map located in the
+  last 30 minutes. One step only: of 433 learned views measured directly or with one step, 1
+  was more than 4 degrees off, of 71 with two or three steps, 34. For the same reason
+  `fill_gaps()` closes only gaps right beside the known part of the map: one run measures the
+  gap by a step, a later one confirms it with the located picture it starts from.
+- **Pictures refused**: mean brightness below 45 or above 225, blur above 0.42 (113 real
+  pictures: median 0.19 to 0.26, highest 0.47; the same ones with a slight artificial blur
+  never below 0.42), or two pictures of one look that differ by more than 2 px.
+- **If less than half of the textured cells appear again**, something large covered the view
+  and the picture is thrown away.
+- **Two limits for learned views, from real pictures**: at least 40 points, and at most 0.3
+  image sizes between the picture and the learned view. With 0.4, 7 of 10 checks on the autumn
+  map ended with 1 to 4 more wrong answers than without learning; with 0.3 those were gone.
+- **Self-check.** A learned view that contradicts a strong setup match by more than 8
+  degrees is taken out at once, above 5 degrees the second time. The first limit, 3 degrees,
+  removed 20 of 29 learned views, all of them right: the views of a setup map disagree with
+  each other by up to 7 degrees in places.
+- **Limits**: 96 entries, 4 per spot, 64 MB, 40 waiting. The least used goes first, then the
+  oldest. A view with fewer than 60 confirmed points is not kept: it could hardly answer.
+- **One change at a time.** Every change takes a file lock, reads the file again, changes and
+  replaces it. So an undo from the command line cannot be overwritten by an application that
+  was just judging a picture. The new file is on the disk before it takes the name.
+- **What was taken back stays away** for 14 days at that spot, or the next two looks would
+  bring it back. The alternative, "switch off first", would have made a single undo useless
+  in operation.
+- **A folder that cannot be written never stops a search.** After a new setup the views of the
+  old one are then only dropped in memory.
+- **Places and home** get further reference pictures, always measured on the original; each
+  stores where the centre of the original lies in it, so the target does not move. Below 100
+  points the map has to confirm the position too. A place is always seen from the same
+  direction, so what is on the lens is found with a picture of another direction from the
+  last two hours, and painted over; without such a picture nothing is learned. Not covered:
+  a reference picture that matches nothing at all after a night of snow. The place has to
+  be saved again.
+- **Faster matching.** The descriptor comparison is now a matrix product with exactly the
+  result of OpenCV's matcher (400 real pairs, none different). Median time of a search
+  without the feature extraction, map of 86 views, one thread, shared Mac (arm64):
+
+  | Search | before | learning off | 26 learned views | 96 learned views |
+  |---|---|---|---|---|
+  | near, strong match | 244, 254 ms | 34, 43 ms | 45, 38 ms | 41, 38 ms |
+  | near, weak match | 249, 264 ms | 45, 45 ms | 53, 48 ms | 48, 59 ms |
+  | whole map, strong match | 4853, 5016 ms | 717, 791 ms | 862, 903 ms | 855, 905 ms |
+  | whole map, weak match | 4712, 4913 ms | 837, 902 ms | 965, 877 ms | 854, 1084 ms |
+
+  Two rounds each; other programs were running, so differences of a few milliseconds mean
+  nothing. An earlier version on Linux x86_64, one thread, near search with a weak match:
+  362 ms before, 67 ms with learning off, 80 ms with 96 learned views. Not measured on a
+  Raspberry Pi or a small network storage device.
+
+**The yardstick, fixed before the rework.** A first version was measured with "wrong" at
+more than 8 degrees, one random seed and a fixed 6 degree reach. That hid a rise of wrong
+answers at 5 to 8 degrees, so its figures are withdrawn. From here on:
+
+- An answer is wrong when it is more than 6 degrees off; 4, 8 and 10 are reported as well.
+- An autumn map and a winter map, each with at least five random seeds, with and without
+  the strip in which the maps show the same scene at two positions.
+- The reach is the one the drive really allows (5 degrees plus a quarter of the distance),
+  with simulated drive errors of matching size.
+- To pass, no map and no seed may have more wrong answers after learning than before, near
+  and on the whole map.
+- Kept apart, never used so far, measured once at the end whatever it shows: the seven
+  recordings of the camera test of 17 December (pan, zoom, five follow drives).
+
+**Results.** Recorded pictures of one outdoor scene in December (bare autumn, fresh snow,
+thaw, after the thaw), searched in the order they were taken; all between 9 and 16 o'clock,
+none known to be in fog, so dusk and fog are not covered; a picture is searched first and may be
+learned only afterwards. The position comes from a map of the picture's own day (at least
+100 points), never from the map under test. 30 random seeds, lowest to highest (mean):
+
+| Map, search | found before | found after | not found before | not found after | wrong before | wrong after |
+|---|---|---|---|---|---|---|
+| autumn, near (924 pictures) | 537-554 (548) | 554-572 (565) | 356-367 (361) | 337-353 (344) | 9-21 (15.0) | 9-21 (15.0) |
+| autumn, whole map | 582 | 585-596 (590) | 326 | 312-323 (318) | 16 | 16 |
+| winter, near (561 pictures) | 407-421 (415) | 414-469 (438) | 119-130 (125) | 70-122 (101) | 17-25 (21.1) | 17-25 (21.1) |
+| winter, whole map | 421 | 422-470 (440) | 107 | 58-106 (88) | 33 | 33 |
+| winter with the strip, near (603, 15 seeds) | 448-461 (457) | 450-508 (475) | 120-135 (124) | 72-133 (106) | 19-24 (21.8) | 19-24 (21.8) |
+| winter with the strip, whole map | 454 | 455-502 (470) | 107 | 59-106 (91) | 42 | 42 |
+
+- **The winter rows are not a gain in operation.** The winter map was made on 16 December,
+  13:19 to 13:32, and all 561 pictures searched in it are older (50 of 1 December, 511 of 11
+  December, the day of the snow). They stand in for "a map without snow, then snow". For
+  pictures taken after that setup the map needs no help: it finds 70 or 71 of the 71 of 17
+  December by itself.
+- **Nor does learning bridge the step from autumn to snow.** Of the 924 autumn pictures, 906
+  are from two days, 11 December (456, snow) and 16 December (450, after the thaw). Near a
+  pose, the autumn map finds 143 of the 456 in the snow, and 145 with learning; after the thaw
+  388 of 450, and 402 with learning.
+- No seed has more wrong answers than before at 6, 8 or 10 degrees, on either map, near or
+  on the whole map, and no group of pictures has. The autumn map has no picture in the
+  strip. At 4 degrees single seeds are up to 2 worse or better on the autumn map (mean 38.4
+  before, 38.5 after near) and never worse on the winter map.
+- Learned views gave 11690 answers: half within 0.9 degrees, 95 % within 2.7, the worst 5.8.
+- Seeds 1 to 15 were used while the rules were changed; 16 to 30 only for the final rules.
+  They use the same pictures, with other drive errors and so another choice of views. All 30
+  were run again when the rule on the spread of the points was added: the figures above.
+- **The gain is small and mostly within one session.** Of 1186 pictures newly found near a
+  pose (without the strip), 704 were found by a view older than an hour, 34 by one older than
+  a day. Pictures in fresh snow are found by views of the same snow, once the setup map has
+  located something beside them.
+
+**The final check**, run once after the rules were fixed, on the seven recordings of 17
+December that nothing had used before (126 still pictures; 106 with a known position in the
+autumn map, 71 in the winter map; five seeds):
+
+| Map, search | not found before | not found after | wrong before | wrong after |
+|---|---|---|---|---|
+| autumn, near, learned from everything up to the day before | 5-8 | 1-5 | 0-4 | 0-3 |
+| autumn, whole map, the same | 5 | 1-4 | 3 | 2-3 |
+| autumn, near and whole map, nothing learned before | 5-8 | 5-8 | 1-5 | 1-5 |
+| winter, near and whole map, both ways | 0-1 | 0-1 | 0 | 0 |
+
+No seed had more wrong answers than before, at 4, 6, 8 or 10 degrees. The figures are from a
+second run, after the rule on the spread of the points was added, so the recordings were no
+longer unseen; the first run, without that rule, ended at 1-2 not found in the first two
+rows and was the same otherwise. These recordings are
+of the same scene without snow and one day newer, a mild test; the winter map had nothing
+left to gain there.
+
+**What did not work on the way**, each seen in these figures: four generations of learned
+views and eight steps in a row (wrong answers near on the autumn map 14 before, 21 after, 56
+with another seed); three steps in a row (18 of 40 checks failed); learned views answering
+up to 0.4 image sizes aside (14 of 40 failed); two looks measured only by a step (3 of 10
+seeds failed that five earlier seeds had not shown); a step confirmed by weak views (1 of 13).
+
+## 0.4.0: a shorter setup
+
+A setup on a real camera, driven by a small x86_64 computer, took 103 minutes of stage time: zoom 37, map 29,
+self-check 12, calibration 9, localization 7, range 6 minutes. Two things cost most of it.
+
+**The wait after a pulse.** It was the longest of four "still again" times of the calibration. On that camera two
+were 0.6 s, one was not found and one was 1.8 s, so every pulse waited 1.8 s and then for two still pictures, 2.4 s in all. What
+the wait has to bridge is only the delay of the picture: before that a picture still shows the old, still view. The
+calibration measures this delay as well (`picture_delay_s`, the longest of at least two). The wait is now that delay
+plus 0.1 s, at least 0.4 s, never longer than before; the test for two still pictures and the time after which a
+view is given up are the same. The old wait stays:
+- if the delay was not measured,
+- after a zoom pulse, because an autofocus may start late,
+- for pictures the map keeps,
+- after two pulses in a row, or one that failed,
+- if the picture does not show that the camera moved (next paragraph),
+- for a picture with clearly less detail than the one before the pulse: a smear that clears over seconds looks
+  alike in two early pictures (simulated: without this rule a tenth of the detail was left).
+
+**Pictures that come late.** The delay is measured once, but a busy network can add a second for some seconds. Two
+pictures from before a short pulse then look still. A first version took them for the result of the pulse: with 0.8
+to 1.5 s more delay every one of 24 simulated setups up to the map had such pictures, speeds came out more than
+twice as high and end stops were found where none are, and most of these setups still said PASS. Now a picture after the short
+wait counts only if it differs from the one before the pulse: matched points shifted by more than 3 px. Only if
+nothing matches does the still check decide, by the same 3 px: a camera that sways in the wind shifts by a pixel or
+two, and with late pictures as well that was taken for the move (21 wrong pictures in six setups, now none). Otherwise the rest of the old wait follows and the still check is done again. After a pulse
+into an end stop that is always so. Setups up to the map, 8 noises each, seconds on the simulator without computing
+time:
+
+| | normal delay | wrong pictures with 0.8 / 1.2 / 1.5 s more delay |
+|---|---|---|
+| old wait | 931 | 0 / 0 / 0 |
+| short wait, first version | 654 | 57 / 81 / 98 |
+| short wait, picture must show the move | 673 | 0 / 0 / 0 |
+
+A delay longer than the old wait stays open. With 2 s, both ways take wrong pictures, the short wait somewhat more
+often (25 against 16 in four setups). Also open: a stream that freezes during the move but sends the frozen picture
+encoded anew each time. A picture repeated with the same bytes is not counted.
+
+**Searching the whole map where the position is nearly known.** The self-check searched it 14 times, now once: for
+the random pose, whose point is not to know. Everywhere else the setup looks near the last known position first and
+accepts only a strong match (100 inliers), otherwise it searches the whole map as before.
+
+Besides, a picture is searched for features once instead of twice, and the test of the map runs on up to four
+cores with the same figures.
+
+Twelve simulated setups before and after (four scenes, three noises, both end-stop models, computing time of a slow
+computer added to the clock; all PASS):
+
+| Mean of 12 | before | after |
+|---|---|---|
+| duration | 49.0 min | 35.6 min |
+| map error, median / 90 % / largest | 0.098 / 0.191 / 0.312 deg | 0.084 / 0.165 / 0.248 deg |
+| pulse angle error at zoom, median / 90 % / largest | 1.9 / 14.9 / 18.2 % | 2.2 / 15.1 / 18.3 % |
+
+Single scenes gain 15 % (much gear slack, and a smear for 0.4 s after each stop) to 36 %. The number of pulses hardly
+changed. "After" includes the faster search of the whole map as well.
+
+Left out: fewer zoom levels or repeats and no check pulse after the gear slack (less exact, and the verdict would
+rest on less), larger steps between the pictures of the map (a less exact map), map pulses without the end-stop
+check between them (less safe), and staying at a zoom spot over a pause (in a pause the camera belongs home).
+
+`--skip-zoom` leaves the zoom measurement out for those who want the map first. The result is never PASS then but
+"zoom table incomplete", and zoomed places stay blocked until `--redo-zoom`. The largest usable zoom is then what was
+measured, 1x without any level: following does not zoom in, and a new place is saved wide with a warning. That holds
+for every incomplete table; before, following used the default of 10x or the range of the zoom drive.
+
+## 0.4.0: the usable zoom is the measured one
+
+The drive to the tele stop compares picture with picture. On a real camera the third pair did not match, and the
+zoom range stayed at the lower bound of 1.8x although the levels were then measured up to 3.7x. Places drawn with a
+rectangle and following used that bound. The highest measured level now raises it, also when an older file is
+loaded; an incomplete table raises it only as far as it reaches, and nothing raises it beyond a measured level.
+
+The zoom rates stay those of the first two steps, a third too low further in on that camera. No drive relies on them:
+places and following measure the zoom in the picture after each pulse and learn the difference. Nothing reads the
+table of times in `zoom.table`, so it is not extended.
+
+## 0.4.0: a zoom level that crept into a stop is measured again
+
+The pulses of a zoom level go one way and back, but not exactly; over the levels the camera creeps by a few
+degrees. A spot three degrees from the lower tilt stop can so end in it: "tilt: end stop", or "speed not positive"
+when the long pulses end halfway in the stop. The spot then counted as failed, and a map with one good spot got an
+incomplete table (1 of 27 simulated setups with the "motor" stop model, before and after the shorter waits, with
+different noises). Now the camera drives to the spot again and repeats that level, once per spot. Every limit of the
+measurement applies to the repeat as well. Failures without a stop near, such as an image that does not match, go to
+the next spot as before.
+
+**A long pulse can also end in the stop after most of its way.** Only pulses below a quarter of the expected angle were
+looked at again. At one seed of the gate two of three upward pulses at 3x were cut to 70 %; they agreed with each other,
+so the third, right one was left out, and the table held 0.69 of the tilt speed. With the slack measured differently
+up and down, a camera close to the stop gave 0.73 every time. Now a long pulse more than 20 % shorter than the longest one
+of its axis is followed by one short pulse as well. If the picture stands still, it was the stop: the camera backs off, and
+that pulse is left out. The level counts if two whole long pulses remain in that direction; else it is measured again
+as above, and an extra row between two levels is left out. A first version gave the level up at the first such
+pulse. That was too strict: at another seed 3.8x failed at every spot with two whole pulses at hand.
+If the picture after the short pulse does not match, the long one is left out as well: that costs one pulse, no
+longer the level.
+What stays:
+- A cut below 20 % is not noticed. Measured right at the stop, where every pulse up loses a part, the tilt speed was still up to
+  23 % too low in the simulator (before 30 %). The setup measures at least 3 deg below the stop.
+- The very first long pulse of an axis has none to be compared with. If it was cut, the other two of its direction leave it
+  out as an outlier; two cut alike there are not noticed. The first direction leads away from the nearer tilt stop.
+- Pulses that are all cut alike, in both directions, are not noticed. The camera would need less room than one
+  pulse between its stops.
+- Only pulses of the same length are compared. The long pulse of an axis gets half as long when its picture does not match,
+  and longer when it says too little; the first one of a new length has nothing to be compared with.
+- How much was cut decides what follows. A stop pulse that made less than 25 % of the way the model expects costs the level
+  at once. One that made more is left out alone, and the level counts if two whole long ones remain in that direction.
+- **A level that ended in a stop is repeated further from it.** With a slack measured larger upward than downward each of
+  the three rounds ended about 1 deg higher, and the third one reached a stop 3 deg away. A simulated camera without
+  scatter ended there all four times at two spots, and 3.8x stayed missing (seed 58). The repeat now keeps the usual 3 deg
+  and three times the measured slack, one for each round. That is an estimate of the creep, not a bound: a take-up pulse is
+  planned for 1.5 times the slack plus 0.2 deg, lasts at least 300 ms, and can go past the slack by as much (seed 47 crept
+  3.2 deg per round with a slack of 3). It gives 5 deg for a slack of 0.67 deg (SV3C) and 12 for 3 deg. After a pan stop
+  the tilt distance grows as well, without use or harm. A camera with less room between its stops is measured in the middle, which is never
+  nearer to a stop than before. The first try still starts 3 deg away, and the level is still repeated only once.
+  The same holds for an extra row between two levels (seed 72: the row at 2.9x crept into the stop, and the jump in the speed
+  stayed unmeasured), but only once per spot, at that spot. If it fails again it is left out, and the table is complete.
+- A camera more than 20 % slower in one direction gets one more short pulse for each long one. It moves, so nothing is left out.
+- **A further try for a fine zoom level is thrown away only beside a zoom that counts.** Three zooms between 1.75x and
+  2.25x are needed. A try at 2.226x was dropped because 2.262x had been measured, which lies above that range and does not
+  count itself; the table stayed incomplete (simulator, camera model, seed 5). No number changed; at most one row more is
+  measured. Still chance: all levels and four tries on two zooms (seed 26). The setup says so, and `--redo-zoom` repeats it.
+
+## 0.4.0: the campaign next to the released 0.3.0
+
+1848 runs of the final code (docs/campaign/0.4.0.md) have no violation, and no rate is in doubt against 0.3.0. The rates of the
+maps and of the pan stops are the same. Three setups got worse, all with the end-stop model `motor`, and one got better (seed 11):
+- seed 9, on another processor setting: the setup stops at the home stage. The start view has 0.57 of the map's median
+  of matching points, and the limit is 0.6. 0.3.0 passed this run;
+- seeds 8 and 35: the zoom table stays incomplete.
+
+Each says so in its result. PASS is 48 of 50 instead of 49, and 16 of 17 instead of 17 on other processors. These numbers
+are too small to prove a small regression or to exclude one. The final campaign counts the same seeds again.
+
+## 0.4.0: what ran on a real camera
+
+27 December 2026, state `97ba99f`, one real camera with zoom, by day: following with the map, including the corrected zoom at
+the largest zoom, wide and zoomed places, a patrol, Stop, and the way home. All passed.
+
+28 December 2026, the code of 0.4.0, the same camera, by day, dry, some wind, on a copy of its map:
+
+| What | Result |
+|---|---|
+| zoom measurement again (`setup --redo-zoom`) | complete up to 3.72x in 21 min; it was 37 min on 24 December with older code |
+| five visits to four zoomed places (1.6x to 2.6x), from different sides | five hits, 0.3 to 1.2 % of the picture width off, 65 to 139 s each |
+| Stop while driving and while zooming | no further drive; the running pulse (2 s at most) ended first, then the camera zoomed out |
+| way home | three times, 56 to 74 s, within the tolerance |
+
+- At the first measuring spot the step to 3.8x was not measured in the picture. The setup said so, went to a second
+  spot and measured it there.
+- The speed falls in a step on this camera: 0.33 of the wide speed at 1.78x, 0.16 from 1.84x to 3.7x. The levels
+  between 1.8x and 2.2x are there for this.
+- At one place the autofocus chose the background, and the nearer railing was not sharp. The visit hit all the same. A
+  focus of its own for a place is made for this; it was not tried.
+
+Not run there: a complete new setup, the focus of a place, map learning, `fill_gaps`, and anything at night.
+
+## 0.4.0 next to 0.3.0, with everything new switched off
+
+Compared pulse by pulse on the simulator, 8 noises, each action from the same start and the same data folder,
+made by 0.3.0:
+
+| Action | the same pulses | what differs |
+|---|---|---|
+| create a wide place, careful way home, careful visit, fast drive | 32 of 32 | |
+| create or visit a zoomed place | 12 of 16 | 0.3.0 took gear play for an end stop; the second look does not |
+| patrol | 0 of 8 | the same, once in every run |
+| fast visit | 0 of 8 | the last correction: its pixel limits scale with the picture (400 px wide here; none at 800 px) |
+| fast way home | 0 of 8 | the closer alignment: 10 s instead of 6 s on average |
+
+Adding map learning (off) changed no pulse at all in 84 further actions, both end-stop models.
+
+## 0.4.0: fewer waits on the way
+
+Two drives of 0.3.0 on a small network storage device took long: 237 s home from a view turned far below the map,
+86 s to a new wide place from 4.5x. Their journals show where the time went: 126 s in four searches of the whole
+map (15 s per frame) in the first, 33 s in seven zoom steps with a wait after each in the second.
+
+**Whole map.** A sample of 250 points of the picture is compared with every view; the six views it fits best are
+compared fully first. If one matches with 100 points or more the search ends there, otherwise all views are compared.
+In the pictures recorded so far, from one scene, no position with 100 points or more was wrong ("the inlier minimum
+stays at 15"). That proves nothing for other places, so two frames still have to agree. Recorded map of 83 views, 83 of its own pictures (each without itself) and 18 others, one thread, arm64:
+
+| | matcher of 0.3.0 | before | now |
+|---|---|---|---|
+| strong match (99 pictures), median | 4.4 s | 0.57 s | 0.09 s |
+| weak or none (2 pictures) | 4.3 s | 0.46, 0.53 s | 0.52, 0.59 s |
+| found | - | 100 of 101 | the same 100, same view, points and position |
+
+The best view was among the first four of the sample in all 96 pictures with a strong match of a first run. Maps of
+up to 12 views and other detectors than SIFT are searched as before. Not measured on a small computer.
+
+**Zooming out.** The steps are short because each one is measured: their product is the start zoom, which the return
+to a start view and `create_here` need. A visit, a new place and the way home end elsewhere. There
+(`zoom_to_stop(quick=model)`) the first short pulse shows whether the camera is zoomed in at all; if so, one series
+follows, sized by the calibrated rate for the known zoom, else for 5x or the calibrated range, plus 0.4 (ln), at most
+8 s in pulses of at most 1.5 s, as before. The stop still needs two pulses that change nothing. The first of them is short: a camera that ignores
+long pulses would otherwise seem to stand at the stop. An unmatched picture starts a series only once, so a plain
+view does not push on and on.
+
+A session killed later needs the start zoom for `return-home`. It is logged at the wide stop, before any pan or tilt:
+the scale of a match between the wide view and the start view, or else the last view before the series. Zooming does
+not turn the camera, so a match counts only if the picture centre stays within 5 % of the width, measured in the wide
+picture. That leaves room for a zoom axis beside the centre. Simulated false matches (6x taken for 1.11x with 14
+points, 10x for 2.84x with 9) were off by 12 % and 17 %; a higher number of points would not help, right matches had
+9 to 19. The zoom the map gave is only the fallback, because the picture is measured now and the map can be wrong
+(real 4.0x, map 1.6x). It does not count if the camera was not at the stop after the series sized by it. If nothing
+is certain, nothing is logged and the camera stays at the wide stop, up to 5.9 deg off, rather than going to a wrong
+zoom.
+
+While the series runs from a known zoom, the estimate follows by calculation, so that following can take over. When it
+reaches 1.0x the zoom counts as unknown until the stop is confirmed: a simulated camera that cuts long pulses short was
+still at 2.52x then. Following asks the map in that case, and if that fails, zooms out to the stop itself.
+
+Known limits:
+- During the series a zoom above 1.0x is calculated too and can be too low when following takes over: by a factor of
+  1.5 in the simulator, 2.3 with a camera that cuts pulses at 700 ms. Following then corrects more often and zooms in
+  less, but kept the target for 41 to 43 of 45 s. With "unknown" it zoomed out first and kept it for 25 to 28 s, so
+  the calculated value is handed over.
+- The way out disproves only a map value that is much too low. One that is too high is logged if no picture matches.
+- Text written into every picture (date, camera name) matches at about 1.0x in the same place and can pass the 5 %
+  rule: 1.17x was logged for a real 4.5x. `return-home` after a crash then stays nearly wide.
+
+**Settled once.** The minimum wait is left out if the picture settled after the last pulse. A pulse that was
+interrupted or failed is not on the list of pulses, so it clears that state before it is sent: with pictures 1 to 1.6 s
+late the way back was otherwise judged on a picture from before the pulse (2.6 deg off, once reported as home). The
+pictures of a new place, of a view at the tilt stop and those that may be learned keep the full wait, so that a slow
+autofocus cannot spoil them for good.
+
+**Lost below the map.** One step per pulse, up to two thirds of the picture, where the longest pulse reaches at least
+80 % of that; other cameras go by thirds. The whole map was searched every two thirds with a hint and every third
+without one; now it is every two thirds for both.
+
+Simulator, 10 starts per row, a whole-map search counted as 3 s, both end-stop models:
+
+| | seconds before | now | whole-map searches before | now |
+|---|---|---|---|---|
+| home from below the map, no hint | 78, 72 | 68, 67 | 4.8, 4.5 | 4.1, 4.1 |
+| the same with a wrong hint | 75, 74 | 68, 68 | 4.1, 4.1 | 4.1, 4.1 |
+| no hint, tilt three times as fast (20 deg/s) | 61, 62 | 56, 54 | 5.0, 5.0 | 4.1, 4.1 |
+| new wide place from 4.5x | 48, 48 | 43, 43 | 0 | 0 |
+
+Only the third row covers the single long tilt step; the simulated camera is otherwise too slow for it.
+
+All ended where they should. The median error is the same as before (2 deg, mostly the offset of this simulated map),
+the largest 2.9 instead of 2.5 deg in the third row and not larger in the others.
+
+Left out:
+- Skipping the search for views with few points: the view far below the real map had as many as any other.
+- A coarser alignment on the map picture before the one on the home picture: the way home ended up to 1.6 deg off in
+  the simulator instead of within 1 deg.
+- Searching for the second frame only near the first: little gain once the likely views come first, and the two
+  frames would no longer be independent.
+
+Tests: `tests/gate/test_faster_drives.py`. Not checked one by one on a real camera.
+
+## 0.4.0: a second look where one picture decided
+
+`move_by` already looked twice before an end stop (see "After 0.3.0: a second look before an end stop is reported").
+Two other places decided on one picture:
+
+- **Alignment.** A large pulse without motion was an end stop at once. Now the next picture of the same view is
+  compared; if it shows the motion, the drive goes on from there. There is no extra pulse: a small pulse needs two in
+  a row anyway.
+- **Range stage.** A step that moved less than 40 % of what is expected ended the sweep. Now one short pulse (0.6 s at
+  most) goes the same way first. If it moves the picture the sweep goes on; an unmatched picture counts as standing
+  still. The simulator with one picture from before the pulse ended a sweep 11 deg after its start before, and with
+  9 deg of gear slack the model does not know after 2 deg; now both reach the stop. Price: four short pulses more per setup.
+
+**Weak matches.** True matches of views with little detail have 8 to 13 points, wrong ones mostly 8 to 15, so no number
+separates them. A match below 25 points therefore needs a second picture: a strong match there counts itself, a weak
+one must agree within 3 % of the width and 0.10 (ln) in zoom. Where the zoom was just measured the match is held against
+that instead, as before. Known limit: a wrong match that comes twice in the same place still passes; the check at the
+end of the way home sees it. The second picture takes a moment, so later pictures have other noise: in the simulator's
+fresh snow, 20 noises and 60 visits each, 60 visits hit without this rule and 59 with it. The one miss was 0.134 (ln) off
+in zoom (0.10 allowed); no match had been refused.
+
+**Zoom spots.** With one spot, wind there ends the zoom table. If fewer than two views qualify, views from 0.65 image
+widths beside home on are looked at from 0.80 widths away (at most 0.15 beside the view that was judged). The limit of
+0.75 stays, and the spot is still checked for texture and stillness before it is used. Of 72 simulated maps four had
+one spot, now three.
+
+Whole setups, simulator: 24 worlds with the end-stop model `camera` and 6 with `motor`, all pass before and after.
+On average 731 pulses before and 733 now (`camera`), 737 and 751 (`motor`); 35.9 and 36.1, 36.4 and 37.1 minutes.
+
+Left out, because 42 whole setups showed no effect:
+- Calibration pulses that avoid an expected motion near 20 px: a pulse just below is not checked for a stop, one just
+  above is, and neither answer was wrong.
+- A second try for a spot refused as unsteady: none of 42 was refused (0.04 px at most, the limit is 0.15).
+- Aiming at gaps of 0.04 instead of 0.02 between fine zoom levels: all tables were complete, and one more zoom step of
+  about 12 % can land on a level that was already measured.
+- The median of three looks at home: six of 168 ways home, all during the bring-up with the uncalibrated model,
+  ended 8.2 to 12.7 px off (the limit is 8). The camera stood there, so more looks say the same.
+- Ranking views by score and then number: equal scores already keep the order of their direction.
+
+**What other seeds showed.** The tests that only 0.4.0 has had run with one motor scatter; seeds 1 to 9 failed in 52 cases.
+- `fill_gaps` gave the learning the view at its start, but not a view on the way that the setup map knows. A picture
+  waiting one step behind such a view never got its second look: with seeds 6 and 7 nothing was learned in nine runs.
+  Now it is given, and both learn in the second run. What the two looks have to prove is the same.
+- Zooming out in one series put the session's zoom back to the value from before the first, measured step. A job that
+  took the camera over right then was told 1.41x while it stood at 1.0x (seed 13). Now the measured value stays.
+- The first fast drive after a start learned a wrong drive factor: which way an axis turned last is not known then, so
+  the gear slack was missing in the plan, and the camera seemed slow (0.72 to 0.87 with a motor exactly like the model).
+  The next drives turned up to 35 % too far, and `fill_gaps` lost its position every time (seeds 30 and 45). For a
+  while the first move of an axis then taught nothing; what it teaches now is under "0.3.0: what a move teaches the
+  fast drive when gear slack is in it". Steps that fill a gap are noted there too.
+- Left as it is: the alignment accepts the zoom after five zoom pulses, whatever the last one did. After a killed
+  session the zoom ended up to 10.7 % off, once after a look that was 2.9 % off (3 % is the limit). The shortest zoom
+  pulse coasts by up to 14 %.
+- The other tests asked for more than is promised, or for a chance event (a first look in snow that is confirmed, a
+  pulse of a certain length). They now repeat the drive, or compare with the tolerance the result itself names.
+
+## 0.4.0: the way home no longer swings around its goal
+
+The way home ends with fine corrections (since 0.4.0 to 4 px instead of 6). An application that tests with the simulated
+camera found that they went back and forth: seeds 0 to 39 in two scenes, from a spot 34 deg away, took 13.0 s
+(median) and 19.4 s at most, and 12 of the 80 more than 16 s. Two causes:
+- The tilt command followed the pan command at once. A new command ends the coasting of the axis before, so every
+  pan step was 1.2 deg short of its calculation, and the next correction had to repair it. Now 0.3 s lie between
+  them (`FAST_AXIS_PAUSE_S`), in the corrections of visits as well. The fast drive itself still has no pause: its one look at
+  the end corrects the error once.
+- An axis already within the return tolerance was driven away and back when its smallest step was too long for the
+  rest. This back-off is now left out there (`backoff_within_tolerance=False`), in the fine corrections only.
+
+Now 11.4 s (median) and 15.8 s at most. The camera rests 0.27 deg (median) and 0.67 deg at most beside home; before it was
+0.22 and 0.64. **The pause is proven in the simulator only.** The SV3C coasts for about 0.25 s after a stop, but whether
+its next command ends that, and whether 0.3 s is enough for other cameras, nobody has measured.
+
+The same review found that the calculated position of a careful drive left out the gear slack of every step back.
+With a camera 8 % off its model it ended up to 3.7 deg beside the true direction, now up to 0.4. The calculation keeps its own
+note of the directions; what the drive factors learn from stays with `PlaceRunner._note_directions`.
+Tests: `tests/gate/test_fast_drive.py`, `test_a_pan_correction_...`, `test_the_way_home_does_not_back_off_...` and
+`test_progress_follows_a_careful_drive_too`.
+
+## 0.4.0: a map that tears is reported, not repaired
+
+Found on a real camera on 26 December 2026, in a map made two days before. Every drive across one zone about
+15 deg wide ended its first move about 8 deg off in tilt and up to 18 deg short in pan, and needed one correction
+more. In the map two views there matched with 193 points, but were held 9.9 deg apart from what the picture says,
+another pair (123 points) 19.8 deg. The pairs were left out ("disagrees with the localized poses") and nobody was told.
+The break also taught the fast drive: moves across it looked 27 % slow, the others 19 % (medians).
+
+**The matches were right, the map was wrong.** Measured only where the two pictures overlap, every one of the good
+matches is a pure turn of the camera, to 0.55 deg.
+
+**The likely cause is the width of the lens.** All good pairs solved together, the error in pixels (robust cost):
+
+| Free besides the views and the bend of the lens | Error | Result |
+|---|---|---|
+| elevation of the start view | 651 | 17 deg lower than calibrated |
+| width of the lens | 222 | 49 deg instead of 36, bend 0.18 |
+| both | 222 | nothing more is explained |
+
+`geo.estimate_focal` does not know that a lens bends the picture. A simulated lens of 48 deg with a bend of 0.18 is
+read as 1.34 times its focal length; the map needs 1.38. That fits, but it is an estimate from the matches: the
+width of this lens has not been measured in another way.
+
+**Why nothing is repaired.** A first version of this change took the elevation for the cause and solved the map anew
+with it. A second reviewer showed that this fits as well: when a camera that looks down pans, the picture also turns, and a
+wrong width turns it much as a wrong elevation does. In simulated maps with a right elevation and a wrong lens
+that repair was accepted 40 times of 40, and the largest error of a direction grew from 2 to 5 deg to 15 to 32. A right
+repair would have to change the calibration, the map, places, home, learned views, the end stops and the drive
+factors together. That is not safe within this change, so the user is told and the map stays as it is.
+
+What is done, when the setup has finished the map:
+- A break is a pair that matches well (25 points or more, a pure turn) and that the map holds more than 5 deg apart.
+- With a break, the pairs are solved in memory with the lens free, with the elevation free, and with both. One of them is
+  named as the likely cause only if it leaves at most 0.6 of the other's error, if more than half of the breaks fit then
+  (3 deg), and if both together are not clearly better. A lens less than 10 % off is not named, nor an elevation less
+  than 1.5 deg off.
+- In 79 simulated maps with one cause and a break, that cause was named each time. In 6 with both and in 16 with only a
+  bent picture, none was.
+- The note in the setup's result says where, how far, and that likely cause or "The cause is not clear (a lens that
+  bends the picture can do this as well)". When the map stage runs again, the old note goes first.
+- When most of the good matches are no pure turn of the camera, there is hardly a pair to judge. The note then says
+  "could not be judged", instead of nothing.
+
+Limits:
+- A map bends before it tears. With a small error of the lens or of the elevation there is no break, and nothing is said.
+- **A lens that bends the picture is reported as breaks although every match and the width are right, and the wider the view
+  the more.** With a bend of 0.1 most simulated maps of a 47 deg lens had one or two such pairs, 4 to 5 deg apart, with
+  0.2 more than a hundred. In another set of maps a bend of 0.1 gave 1 break at 45 deg, 40 of 106 pairs at 70 deg (up to
+  8.5 deg) and 14 at 90 deg (up to 17 deg). How many depends on the map too: a third set, four rows over 220 deg, had 33 of
+  375 at 45 deg and 179 of 276 at 70 deg. They are reported without a cause; the note names the bend as a possible
+  one. The limit of 5 deg stays: higher, it would miss real breaks.
+- At 90 deg with a bend of 0.3 none of 89 pairs could be judged ("could not be judged", see above).
+- One wrong match is reported as well, without a cause. `map_extend` names breaks in its report, but no cause.
+- Open: a calibration that measures the bend together with the width.
+- Checked with the numbers of one real map and on the simulator, **not on a camera**.

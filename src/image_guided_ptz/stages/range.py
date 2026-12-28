@@ -40,6 +40,7 @@ from image_guided_ptz.frames.base import Frame
 from image_guided_ptz.mapping import KeyframeMap, localize, relative_from_homography
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.session import Session
+from image_guided_ptz.stages.setup_drive import LookSession
 from image_guided_ptz.stages.common import Rig, report_dir, utc_now, write_json
 
 IDX = {"pan": 0, "tilt": 1}
@@ -157,6 +158,14 @@ def _wrapped(looks: list[dict[str, float]], travel: float) -> str | None:
     return "travel" if limits.over("range.travel", travel, WRAP_TRAVEL_DEG, strict=True) else None
 
 
+def _stands(tr: Tracker, axis: str, d: int, ms: int, stall_fraction: float, label: str) -> tuple[bool, dict[str, Any]]:
+    """A pulse did not move the picture: does another short one not move it either? Gear slack
+    larger than the model knows looks like an end stop once. An unmatched picture counts as still."""
+    row = {**tr.step(axis, d, ms, note=f"{label}:{axis}:stop-check"), "stop_check": True}
+    moved = row["matched"] and limits.over("range.stop_check", row["observed_deg"], stall_fraction * row["predicted_deg"])
+    return not moved, row
+
+
 def sweep(tr: Tracker, axis: str, d: int, *, ms: int, max_pulses: int, cap_deg: float, blind_limit: int = 2,
           stall_fraction: float = 0.4, backoff_ms: int = 600, blind_probe_ms: int = 600, wrap_check: bool = False,
           deadline: float | None = None, m: KeyframeMap | None = None) -> dict[str, Any]:
@@ -189,9 +198,14 @@ def sweep(tr: Tracker, axis: str, d: int, *, ms: int, max_pulses: int, cap_deg: 
             blind_ms = []
             if row["clean"] and limits.under("range.end_stop", row["observed_deg"],
                                              stall_fraction * row["predicted_deg"], strict=True):
+                limit = tr.pose[IDX[axis]]
+                stands, check = _stands(tr, axis, d, min(this_ms, blind_probe_ms), stall_fraction, "range")
+                rows.append(check)
+                if not stands:
+                    continue
                 row["end_stop"] = True
                 out["end"] = "stop"
-                out["limit_deg"] = tr.pose[IDX[axis]]
+                out["limit_deg"] = tr.pose[IDX[axis]] if check["matched"] else limit
                 if m is not None:
                     out["stop_localization"] = localize(m, tr.s.aligner, tr.known.frame.image).to_dict()
                 rows.append({**tr.step(axis, -d, backoff_ms, note=f"range:{axis}:backoff"), "backoff": True})
@@ -249,6 +263,10 @@ def drive_to(tr: Tracker, axis: str, target: float, *, ms_max: int, tol_deg: flo
         rows.append(row)
         if row["matched"] and row["clean"] and row["predicted_deg"] > 1.0 and limits.under(
                 "range.back_end_stop", row["observed_deg"], 0.4 * row["predicted_deg"], strict=True):
+            stands, check = _stands(tr, axis, d, min(row["ms"], 600), 0.4, label)
+            rows.append(check)
+            if not stands:
+                continue
             row["end_stop"] = True  # do not keep pushing
             rows.append(tr.step(axis, -d, 600, note=f"{label}:{axis}:backoff"))
             break
@@ -275,11 +293,10 @@ def run_range(
     out_dir = out or report_dir("range", sim=sim)
     report: dict[str, Any] = {"stage": "range", "started_utc": utc_now(), "rig": rig.info, "axes": axes,
                               "pulse_ms": pulse_ms, "frame": "map" if m is not None else "start-relative"}
-    settle = max(1.0, float(model.notes.get("settle_s", 1.5) or 1.5))
     sweeps: dict[str, Any] = {}
     t_wall = time.monotonic()
-    with Session(rig.driver, rig.frames, name="range", clock=rig.clock, settle_s=settle,
-                 home_fn=lambda s: return_home(s, model)) as s:
+    with LookSession.for_model(rig.driver, rig.frames, name="range", clock=rig.clock, model=model,
+                               home_fn=lambda s: return_home(s, model)) as s:
         deadline = s.clock.now() + max_seconds if max_seconds else None
         wide = zoom_to_stop(s, -1)
         if not wide.get("chain_gap"):  # a gap leaves the zoom unknown, not wrong

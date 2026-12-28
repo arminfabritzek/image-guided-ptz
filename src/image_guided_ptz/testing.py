@@ -734,6 +734,8 @@ def _focus_sharpness(image: np.ndarray, rect: tuple[float, float, float, float] 
     view = _decode(image)
     if view is None:
         return 0.0
+    if len(_points(view)[0]) < MIN_POINTS:
+        return 1.0  # nothing there to focus on: the same at every position of the lens
     p = _scene(view).params
     near = getattr(p, "focus_near_object", None)
     total, f = 0.0, _focal(view)
@@ -748,6 +750,14 @@ def _focus_sharpness(image: np.ndarray, rect: tuple[float, float, float, float] 
                 sharp_at = near[3]
         total += 1.0 / (1 + 2 * (view.smear ** 2 + _defocus(p, view, sharp_at) ** 2))
     return _exact(40.0 * total / len(places))
+
+
+def _blur(image: np.ndarray) -> float:
+    """As real pictures: 0.22 when sharp, and never below the limit from 1.5 px of blur on."""
+    view = _decode(image)
+    if view is None:
+        return 1.0
+    return _exact(1.0 - 0.78 / (1 + 0.17 * _smear(view) ** 2))
 
 
 # ------------------------------------------------------------------ the simulated camera
@@ -1043,6 +1053,12 @@ def install() -> Vision:
         pass
     else:
         functions.append((focus, "sharpness", _focus_sharpness))
+    try:
+        from image_guided_ptz import learning
+    except ImportError:
+        pass
+    else:
+        functions.append((learning, "blur", _blur))
     for module, name, new in functions:
         old = getattr(module, name)
         if name == "localize":

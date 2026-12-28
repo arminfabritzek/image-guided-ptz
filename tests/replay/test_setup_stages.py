@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import tape
 
 from image_guided_ptz.drivers.simulated import SimParams
-from image_guided_ptz.stages import bringup, setup
+from image_guided_ptz.stages import bringup, places, setup, zoomcheck
 from image_guided_ptz.stages.calibrate import Calibrator
 
 
@@ -52,3 +52,36 @@ def test_the_tele_stop_is_found_although_the_scale_scatters(tmp_path):
     res = cal.zoom_to_stop(1, 1500, max_pulses=30)
     assert res["reached_stop"], [c["scale"] for c in res["chain"]]
     assert math.exp(res["total_ln_scale"]) < SimParams.zoom_max
+
+
+def _fine_levels(monkeypatch, rec):
+    """The fine levels with the recorded zooms and rows: what the measurement makes of them."""
+    s = tape.TapeSession([])
+    levels, tries, looks = iter(rec["levels"]), iter(rec["tries"]), []
+
+    def look(zooms=None):
+        looks[:] = looks if zooms is None else zooms
+        s.zoom_estimate = looks.pop(0)
+        return s.zoom_estimate
+
+    def to_level(*_a, **_k):
+        return {"reached": look(next(levels)), "within": True, "steps": []}
+
+    def speeds(_s, _m, zoom, **_k):
+        row = next(r for r in rec["rows"] if abs(r[0] - zoom) < 1e-6)
+        return {a: {"factor": v[0], "intercept_deg_at_zoom": v[1], "valid": True} for a, v in zip(("pan", "tilt"), row[1:])}
+
+    monkeypatch.setattr(places, "zoom_closed_loop", to_level)
+    monkeypatch.setattr(zoomcheck, "_zoom_from_wide", lambda *_a: (look(next(tries)), [{"how": "wide"}], 1.0))
+    monkeypatch.setattr(zoomcheck, "_small_zoom_step", lambda *_a: (look(), "wide"))
+    monkeypatch.setattr(zoomcheck, "measure_axis_speeds", speeds)
+    return zoomcheck.measure_zoom_speeds(s, tape.model(), levels=(1.8, 1.9, 2.0, 2.1, 2.2))
+
+
+def test_a_further_try_beside_a_zoom_above_the_fine_range_is_measured(monkeypatch):
+    """fixed in b3794c4. Two fine zooms, three are needed. The first further try ended at 2.226x, but it was
+    thrown away because 2.262x had been measured, which is above the fine range and does not count itself.
+    Three more tries added nothing: the table stayed incomplete, and zoom above 2.3x was blocked."""
+    res = _fine_levels(monkeypatch, tape.load("fine_levels_try_thrown_away"))
+    assert res["ok"], [(lv["target"], lv["reached"], lv.get("error")) for lv in res["levels"]]
+    assert res["fine"]["distinct"] == [1.7839, 1.9976, 2.226] and len(res["fine"]["tries"]) == 1

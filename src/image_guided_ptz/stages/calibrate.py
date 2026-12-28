@@ -32,6 +32,7 @@ from image_guided_ptz.frames.base import Frame
 from image_guided_ptz.motion_model import AXIS_KEYS, AxisFit, MotionModel, ZoomFit, fit_axis
 from image_guided_ptz.session import Session
 from image_guided_ptz.stages.common import Rig, report_dir, save_image, utc_now, write_json
+from image_guided_ptz.stages.setup_drive import LookSession, look_wait_s, picture_delay_s
 from image_guided_ptz.vision.align import FeatureAligner, brightness_stats
 
 CALIBRATION_FILE = DATA_DIR / "calibration.yaml"
@@ -505,7 +506,7 @@ def run_calibration(rig: Rig, *, quick: bool = False, out: Path | None = None, s
     durations = [80, 150, 300, 600, 1000] if quick else [80, 120, 200, 350, 500, 800, 1200, 1600]
     reps = 2 if quick else 3
 
-    with Session(rig.driver, rig.frames, name="calibration", clock=rig.clock, aligner=aligner,
+    with LookSession(rig.driver, rig.frames, name="calibration", clock=rig.clock, aligner=aligner,
                  home_fn=lambda s: return_home(s, state["model"])) as session:
         cal = Calibrator(session, out, quick=quick)
         report["start_brightness"] = brightness_stats(session.start_frame.image)
@@ -550,6 +551,9 @@ def run_calibration(rig: Rig, *, quick: bool = False, out: Path | None = None, s
                 if sp:
                     cal.timing_speed[axis] = float(np.median(sp))
         report["settle_s_used"] = session.settle_s
+        delay = picture_delay_s(timing)
+        session.look_s = look_wait_s(delay, session.settle_s)
+        report["picture_delay_s"], report["look_s_used"] = delay, session.look_s
 
         # 4) shift vs duration in balanced blocks (same, same, reverse, reverse)
         orders = {"pan": (1, 1, -1, -1), "tilt": (-1, -1, 1, 1)}
@@ -625,6 +629,7 @@ def run_calibration(rig: Rig, *, quick: bool = False, out: Path | None = None, s
         model.notes = {
             "start_zoom_estimate": start_zoom,
             "settle_s": session.settle_s,
+            **({} if delay is None else {"picture_delay_s": delay}),
             "end_stops_hit": cal.end_stops,
             "blocked_from_ms": cal.blocked_from,
             "calibrated_utc": utc_now(),
@@ -653,6 +658,8 @@ def summarize(report: dict[str, Any], model: MotionModel) -> dict[str, Any]:
         "roll_deg": report["focal"].get("roll_deg"),
         "start_zoom_estimate": report.get("start_zoom_estimate"),
         "settle_s": report.get("settle_s_used"),
+        "picture_delay_s": report.get("picture_delay_s"),
+        "look_s": report.get("look_s_used"),
         "axes": {k: {kk: round(vv, 4) if isinstance(vv, float) else vv for kk, vv in asdict(v).items()} for k, v in model.axes.items()},
         "zoom": ({"rate_in": model.zoom.rate_in, "rate_out": model.zoom.rate_out, "range": model.zoom.zoom_max}
                  if "skipped" not in (report.get("zoom") or {}) else report["zoom"]),

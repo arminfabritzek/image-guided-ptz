@@ -122,7 +122,7 @@ def test_setup_resumes_after_ctrl_c_and_in_time_chunks(tmp_path):
     assert state["stages"]["calibrate"]["status"] == "running"  # killed mid-stage
 
     results = []
-    for _ in range(12):  # same command again, each time with a budget of 400 simulated seconds
+    for _ in range(20):  # same command again, each time with a budget of 400 simulated seconds
         res = run_setup(rig, _cfg(tmp_path, max_seconds=400))
         results.append(res)
         if res["status"] != "paused":
@@ -235,6 +235,20 @@ def test_a_failed_stage_gives_a_fail_verdict_with_the_reason(tmp_path, monkeypat
     assert "Result: FAIL" in (tmp_path / "rep" / "setup_report.md").read_text()
 
 
+def _assert_passed(res, state, rig, tmp_path):
+    """The setup passed. By chance every fine level and the four further tries can land on zooms that add
+    nothing (seed 26), in a world without a second spot. Only for that reason the table may be
+    incomplete: said as it is, with what helps, and that has to help."""
+    if res["verdict"]["result"] == "ZOOM_INCOMPLETE":
+        progress = state["stages"]["zoom"]["progress"]
+        assert all(t["error"].startswith("fine levels bunched") for t in progress["tried"]), progress["tried"]
+        assert sum("fill zoom landed" in (lv.get("error") or "") for lv in progress["levels"]) == 4, progress["levels"]
+        (warning,) = res["verdict"]["warnings"]
+        assert not res["verdict"]["reasons"] and "--redo-zoom" in warning, res["verdict"]
+        res = run_setup(rig, _cfg(tmp_path, redo_zoom=True))
+    assert res["verdict"]["result"] == "PASS", res["verdict"]
+
+
 def test_camera_with_feedback_and_speed_falls_back_and_still_passes(tmp_path):
     rig = _sim_rig(**SIM, position_feedback=True, variable_speed=True)
     res = run_setup(rig, _cfg(tmp_path))
@@ -242,7 +256,7 @@ def test_camera_with_feedback_and_speed_falls_back_and_still_passes(tmp_path):
     caps = state["capabilities"]
     assert caps["variable_speed"] and caps["position_feedback"], caps
     assert any("not built" in n for n in state["notes"])
-    assert res["verdict"]["result"] == "PASS", res["verdict"]
+    _assert_passed(res, state, rig, tmp_path)
     assert "## Notes" in (tmp_path / "rep" / "setup_report.md").read_text()
 
 
@@ -437,6 +451,31 @@ def _true_zoom_rates(pulses):
                  for part in (moves[first:back], moves[back:last]))
 
 
+def _shows_the_swinging_object(p, pan, tilt, zoom):
+    """Whether any part of the picture comes as near to the object as its radius and its swing. Measured from
+    the whole edge of the picture: a circle around it is too wide above and below. At seed 18 the camera
+    measured its tilt speed 25 deg below the object at 1.36x, where the picture ends 13 deg from its middle."""
+    from image_guided_ptz import geometry as geo
+
+    lon, lat, radius, swing, _ = SWINGING_OBJECT
+    xs, ys = np.meshgrid(np.linspace(0, p.width, 41), np.linspace(0, p.height, 25))
+    rays = geo.rays(np.column_stack([xs.ravel(), ys.ravel()]), p.focal_wide * zoom, (p.width, p.height))
+    near = float((rays @ geo.rotation_world_to_cam(pan, tilt) @ geo.direction(lon, lat)).max())
+    return math.degrees(math.acos(min(1.0, near))) < radius + swing
+
+
+@pytest.mark.parametrize("pan, tilt, zoom, shown", [
+    (0.98, -3.69, 1.15, True),  # at home
+    (0.0, -1.0, 8.0, True),  # filling the picture
+    (0.0, -16.0, 1.36, True),  # its lower part at the upper edge
+    (28.0, -1.0, 1.0, True),  # at the side, in the wide view
+    (10.11, -23.85, 1.36, False),  # seed 18: the picture ends well below it
+    (0.0, -19.0, 1.36, False), (29.0, -1.0, 2.0, False), (180.0, -1.0, 1.0, False)])
+def test_when_the_swinging_object_is_in_the_picture(pan, tilt, zoom, shown):
+    p = _sim_rig(**SIM, swinging_object=SWINGING_OBJECT).sim_camera.params
+    assert _shows_the_swinging_object(p, pan, tilt, zoom) is shown
+
+
 def test_a_swinging_object_at_home_does_not_block_the_setup(tmp_path):
     rig = _sim_rig(**SIM, swinging_object=SWINGING_OBJECT)
     cam = rig.sim_camera
@@ -449,14 +488,7 @@ def test_a_swinging_object_at_home_does_not_block_the_setup(tmp_path):
         pan, tilt, zoom = cam.true_pose()
         if kw.get("zoom"):
             zoom_pulses.append((kw["zoom"], rec.effective_window_s, before))
-        # the swinging object is in the picture: nearer than half the picture's diagonal at this zoom, plus
-        # its own size. (Half the widest view, as before, also counted a 2x picture 29 deg beside it.)
-        from image_guided_ptz import geometry as geo_
-
-        p = cam.params
-        half = math.degrees(math.atan(math.hypot(p.width, p.height) / 2 / (p.focal_wide * zoom)))
-        lon, lat, radius, swing, _ = SWINGING_OBJECT
-        if geo_.angular_distance((pan, tilt), (lon, lat)) < half + radius + swing:
+        if _shows_the_swinging_object(cam.params, pan, tilt, zoom):
             near_object_zoom.append(zoom)
         return rec
 
@@ -580,6 +612,28 @@ def test_zoom_spots_prefer_views_near_the_horizon_and_fall_back_below(monkeypatc
     monkeypatch.setattr(st, "score_views", lambda m_, pan_limits=None: [dict(floor)])
     only = st.zoom_spots(m, home_pose=(-2.7, 0.6))
     assert [c["id"] for c in only] == [25] and not only[0]["near_horizon"]  # nothing else: still a spot
+
+
+@pytest.mark.parametrize("pan, limits_, moved_to", [
+    (24.0, None, 28.8), (-24.0, None, -28.8), (26.9, None, 28.8), (27.1, None, 27.1),  # home at 0, 36 deg wide: 0.75 is 27
+    (23.5, None, 28.8), (23.3, None, None),  # more than 0.15 widths beside the view
+    (24.0, (-90.0, 46.7), None), (24.0, (-90.0, 46.9), 28.8),  # half a picture from the end stop
+])
+def test_a_second_zoom_spot_is_looked_at_from_further_away_from_home(monkeypatch, pan, limits_, moved_to):
+    """One good view, and one a little too near to home: with a single spot, wind there ends the zoom table."""
+    views = [{"id": 1, "pan": -80.0, "tilt": 0.0, "score": 90.0, "nonrot_median": 0.05},
+             {"id": 2, "pan": pan, "tilt": 0.0, "score": 200.0, "nonrot_median": 0.05}]
+    m = _FakeMap([_FakeKf(v["id"], v["pan"], v["tilt"]) for v in views])
+    monkeypatch.setattr(st, "centre_features", lambda img: 400)
+    monkeypatch.setattr(st, "score_views", lambda m_, pan_limits=None: [dict(v) for v in views])
+    spots = st.zoom_spots(m, home_pose=(0.0, 0.0), pan_limits=limits_)
+    found = {c["id"]: c["pan"] for c in spots}
+    assert found == {1: -80.0, **({} if moved_to is None else {2: pytest.approx(moved_to)})}
+    assert spots[0]["id"] == (2 if pan == 27.1 else 1)  # the better score counts only within the rule
+    views.append({"id": 3, "pan": 80.0, "tilt": 0.0, "score": 80.0, "nonrot_median": 0.05})
+    m.keyframes.append(_FakeKf(3, 80.0, 0.0))
+    if moved_to != 27.1:
+        assert [c["id"] for c in st.zoom_spots(m, home_pose=(0.0, 0.0))] == [1, 3]  # two are enough
 
 
 def test_zoom_is_measured_a_margin_below_the_highest_known_tilt():

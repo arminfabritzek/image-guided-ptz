@@ -26,7 +26,7 @@ from typing import Any
 from image_guided_ptz import geometry as geo
 from image_guided_ptz import limits
 from image_guided_ptz.drivers.base import MIN_PULSE_MS
-from image_guided_ptz.mapping import KeyframeMap
+from image_guided_ptz.mapping import KeyframeMap, LocalizationResult
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.session import Session
 from image_guided_ptz.settle import NotSettled
@@ -107,9 +107,11 @@ class DriveProgress:
     """Where the camera should be right now, calculated from the running pulse."""
 
     def __init__(self, start: tuple[float, float], target: tuple[float, float], now: Callable[[], float],
-                 model: MotionModel | None = None) -> None:
+                 model: MotionModel | None = None, directions: dict[str, int] | None = None) -> None:
         self.target = target
         self._model = model  # for begin_pulse
+        # the way each axis turned last, kept up to date by begin_pulse
+        self._directions = {} if directions is None else directions
         self.running = True
         self._now = now
         self._base = start
@@ -119,11 +121,14 @@ class DriveProgress:
         self._running = (step, self._now())
 
     def begin_pulse(self, pan: float, tilt: float, duration_ms: float) -> None:
-        """A pulse of a careful drive: its angle comes from the motion model."""
+        """A pulse of a careful drive: its angle comes from the motion model. After a change of
+        direction the gear slack comes first, and the camera turns by that much less."""
         assert self._model is not None
         axis, value = ("pan", pan) if pan else ("tilt", tilt)
         direction = 1 if value > 0 else -1
-        angle = self._model.fit_for(axis, direction).angle(duration_ms)
+        last = self._directions.get(axis)
+        angle = self._model.fit_for(axis, direction, reversal=last is not None and last != direction).angle(duration_ms)
+        self._directions[axis] = direction
         self.begin(Step(axis, direction, int(duration_ms), angle))
 
     def finish(self, ran_s: float | None = None) -> None:
@@ -207,11 +212,15 @@ def _bounded(start: float, end: float, span: tuple[float, float], share: float) 
 
 def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[float, float], *,
               start: tuple[float, float], gain: DriveGain | None = None, cfg: FastConfig | None = None,
-              on_progress: Callable[[DriveProgress], None] | None = None) -> dict[str, Any]:
+              on_progress: Callable[[DriveProgress], None] | None = None,
+              on_look: Callable[[LocalizationResult, tuple[float, float], float], None] | None = None,
+              start_by_map: bool = True) -> dict[str, Any]:
     """Drive from ``start`` (known, widest zoom) to ``target``. The result holds ``ok``,
     ``pose`` (located at the end, or None), ``error_deg``, ``corrections``, ``clamped``
     (the target lies beyond where the camera has been; the drive goes to the border) and,
-    when not ok, ``reason``: "not located", "not settled" or "off target"."""
+    when not ok, ``reason``: "not located", "not settled" or "off target". The drive factors
+    are only corrected between two positions of the setup map (``start_by_map``: the start
+    is one), never by a learned view, which may be taken back later."""
     cfg = cfg or FastConfig()
     gain = gain or DriveGain()
     pans, tilts = map_range(m)
@@ -258,12 +267,17 @@ def fast_move(s: Session, m: KeyframeMap, model: MotionModel, target: tuple[floa
             out["reason"] = "not settled"
             break
         distance = geo.angular_distance(pose, expected)
-        loc = near_localization(s, m, expected, where="fast:end", trust_within_deg=5.0 + 0.25 * distance)
+        trust = 5.0 + 0.25 * distance
+        loc = near_localization(s, m, expected, where="fast:end", trust_within_deg=trust)
+        if on_look is not None:
+            on_look(loc, expected, trust)
         if not loc.success:
             out["reason"], out["pose"] = "not located", None
             break
         found = (float(loc.pan), float(loc.tilt))
-        _learn(gain, model, steps, pose, found, reversed_=reversed_, engaged=engaged)
+        if start_by_map and loc.view is None:
+            _learn(gain, model, steps, pose, found, reversed_=reversed_, engaged=engaged)
+        start_by_map = loc.view is None
         out["moves"].append({"expected": list(expected), "found": list(found), "inliers": loc.inliers})
         pose = found
         progress.correct(found)

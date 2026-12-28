@@ -29,12 +29,12 @@ import numpy as np
 from image_guided_ptz import geometry as geo
 from image_guided_ptz import limits
 from image_guided_ptz.control import move_by, zoom_to_stop
-from image_guided_ptz.mapping import KeyframeMap, localize, optimize_poses, relative_from_homography, render_mosaic
+from image_guided_ptz.mapping import KeyframeMap, find_breaks, localize, optimize_poses, relative_from_homography, render_mosaic
 from image_guided_ptz.motion_model import MotionModel
-from image_guided_ptz.session import Session
 from image_guided_ptz.stages.common import Rig, report_dir, save_image, utc_now, write_json
-from image_guided_ptz.stages.goto import map_return_home
+from image_guided_ptz.stages.goto import NEAR_STRONG_INLIERS, confirmed_localization
 from image_guided_ptz.stages.mapping import _closest_to
+from image_guided_ptz.stages.setup_drive import LookSession, return_from
 from image_guided_ptz.vision.align import brightness_stats
 
 MIN_KEYFRAME_FEATURES = 60
@@ -179,7 +179,6 @@ def run_map_extend(
     report: dict[str, Any] = {"stage": "map_extend", "started_utc": utc_now(), "map_dir": str(map_dir),
                               "pan_range": list(pan_range), "tilt_range": list(tilt_range), "overlap": overlap,
                               "fixed_keyframe": fixed, "keyframes_before": n_before, "cells_planned": len(cells)}
-    settle = max(1.0, float(model.notes.get("settle_s", 1.5) or 1.5))
     added: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
     att = load_attempts(map_dir)
@@ -195,19 +194,21 @@ def run_map_extend(
 
     home_ctx: dict[str, Any] = {}
     t_wall = time.monotonic()
-    with Session(rig.driver, rig.frames, name="map_extend", clock=rig.clock, settle_s=settle,
-                 home_fn=lambda s: map_return_home(s, m, model, home_ctx.get("start_pose"))) as s:
+    with LookSession.for_model(rig.driver, rig.frames, name="map_extend", clock=rig.clock, model=model,
+                               home_fn=lambda s: return_from(s, m, model, home_ctx.get("start_pose"),
+                                                             home_ctx.get("here"))) as s:
         t0 = s.clock.now()
         wide = zoom_to_stop(s, -1)
         if not wide.get("chain_gap"):  # a gap leaves the zoom unknown, not wrong
             s.start_zoom_estimate = math.exp(-wide["total_ln_scale"]) if wide["total_ln_scale"] else 1.0
-        loc = localize(m, s.aligner, s.settled_or_new().image)
+        # the setup starts at the view its map begins with; anywhere else the whole map is searched
+        loc, _ = confirmed_localization(s, m, (0.0, float(m.meta.get("tilt_offset_deg", 0.0) or 0.0)), where="extend:start")
         report["start_localization"] = loc.to_dict()
         if not loc.success:
             report["error"] = "start view not in the map (global relocalization failed)"
         else:
             home_ctx["start_pose"] = (loc.pan, loc.tilt)
-            here = (loc.pan, loc.tilt)
+            here = home_ctx["here"] = (loc.pan, loc.tilt)
             todo = [c for c in cells if not covered(m, c[2], c[3], overlap) and _cell_key(c[2], c[3]) not in att["cells"]]
             report["cells_todo"] = len(todo)
             report["cells_tried_before"] = len(att["cells"])
@@ -242,22 +243,20 @@ def run_map_extend(
                         reach["pan"][1 if d > 0 else 0] = dr[0]
                     elif d < 0:
                         reach["tilt_floor"] = dr[1]
-                frame = s.settled_or_new()
+                home_ctx["here"] = dr
+                frame = s.rested_frame()
                 feats = s.aligner.extract(frame.image)
                 long_move = (abs(geo.wrap_deg(pan - here[0])) * math.cos(math.radians(here[1])) > 0.5 * m.hfov()
                              or abs(tilt - here[1]) > 0.5 * m.vfov())
-                if long_move:  # dead reckoning over more than half an image is not trusted: global first
-                    loc = localize(m, s.aligner, frame.image, current_features=feats)
-                    if not loc.success:
-                        loc = localize(m, s.aligner, frame.image, prior=dr, radius_deg=1.2 * m.hfov(),
-                                       max_candidates=6, current_features=feats)
-                else:
-                    loc = localize(m, s.aligner, frame.image, prior=dr, radius_deg=1.2 * m.hfov(), max_candidates=6,
-                                   current_features=feats)
-                    if not loc.success:
-                        loc = localize(m, s.aligner, frame.image, current_features=feats)
+                loc = localize(m, s.aligner, frame.image, prior=dr, radius_deg=1.2 * m.hfov(), max_candidates=6,
+                               current_features=feats)
+                # dead reckoning over more than half an image is not trusted: there only a strong
+                # match near it counts (as for every long drive), else the whole map decides
+                if not loc.success or (long_move and not limits.count("localize.strong", loc.inliers, NEAR_STRONG_INLIERS)):
+                    whole = localize(m, s.aligner, frame.image, current_features=feats)
+                    loc = whole if whole.success else loc
                 if len(feats) < MIN_KEYFRAME_FEATURES or not loc.success or loc.inliers < MIN_LOC_INLIERS:
-                    here = (loc.pan, loc.tilt) if loc.success else dr
+                    here = home_ctx["here"] = (loc.pan, loc.tilt) if loc.success else dr
                     reason = ("textureless" if len(feats) < MIN_KEYFRAME_FEATURES else
                               "not localized" if not loc.success else "weak localization")
                     skipped.append({"row": ri, "col": ci, "pan": pan, "tilt": tilt, "features": len(feats),
@@ -282,7 +281,7 @@ def run_map_extend(
                 added.append({"id": kf.id, "row": ri, "col": ci, "planned": [pan, tilt], "pose": [kf.pan, kf.tilt],
                               "edges_matched": n_edges, "loc_inliers": loc.inliers, "brightness": stats["mean"]})
                 s.log("extend_keyframe", **added[-1])
-                here = (kf.pan, kf.tilt)
+                here = home_ctx["here"] = (kf.pan, kf.tilt)
                 m.save()  # resumable: every keyframe is on disk before the next move
                 remember(pan, tilt, f"keyframe {kf.id}")
             report["limits_found"] = {"pan": [v if math.isfinite(v) else None for v in reach["pan"]],
@@ -294,6 +293,7 @@ def run_map_extend(
             if limits.over("map.drift", drift["max_deg"], drift_warn_deg, strict=True):
                 report["warning"] = (f"original keyframes moved up to {drift['max_deg']:.2f} deg after re-optimisation: "
                                      "poses defined on the source map (home.json) may need re-checking")
+            report["breaks"] = find_breaks(m)  # named here, looked into when the whole map is made (setup)
             m.meta["extend_chunks"] = list(m.meta.get("extend_chunks", [])) + [
                 {"utc": report["started_utc"], "added": len(added), "skipped": len(skipped)}]
             m.save()
@@ -321,6 +321,7 @@ def run_map_extend(
         "source_keyframe_drift": report.get("source_keyframe_drift"),
         "pose_graph_residual_deg_max": (report.get("pose_graph") or {}).get("edge_residual_deg_max"),
         "warning": report.get("warning"),
+        "breaks": len(report.get("breaks") or []),
         "error": report.get("error"),
         "return_home_ok": report["return_home"].get("ok"),
         "return_home_final": report["return_home"].get("final_check"),

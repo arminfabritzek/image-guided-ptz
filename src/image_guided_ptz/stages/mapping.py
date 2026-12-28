@@ -24,7 +24,7 @@ from image_guided_ptz.config import DATA_DIR
 from image_guided_ptz.control import AlignConfig, move_by, return_home, visual_align, zoom_to_stop
 from image_guided_ptz.mapping import KeyframeMap, optimize_poses, relative_from_homography, render_mosaic
 from image_guided_ptz.motion_model import MotionModel
-from image_guided_ptz.session import Session
+from image_guided_ptz.stages.setup_drive import LookSession
 from image_guided_ptz.stages.common import Rig, report_dir, save_image, utc_now, write_json
 from image_guided_ptz.vision.align import FeatureAligner, brightness_stats
 
@@ -77,9 +77,8 @@ def run_mapping(
     }
     m = KeyframeMap(map_dir, model.focal_wide_px, width, height)
     t_start = time.monotonic()
-    settle = max(1.0, float(model.notes.get("settle_s", 1.5) or 1.5))
-    with Session(rig.driver, rig.frames, name="map", clock=rig.clock, aligner=aligner, settle_s=settle,
-                 home_fn=lambda s: return_home(s, model)) as session:
+    with LookSession.for_model(rig.driver, rig.frames, name="map", clock=rig.clock, aligner=aligner, model=model,
+                               home_fn=lambda s: return_home(s, model)) as session:
         report["start_brightness"] = brightness_stats(session.start_frame.image)
         wide = zoom_to_stop(session, -1)
         if not wide.get("chain_gap"):  # a gap leaves the zoom unknown, not wrong
@@ -118,7 +117,7 @@ def run_mapping(
                         pan_limits[0] = dr[0]
                 if "tilt" in mv["stalled"] and mv["stalled"]["tilt"] < 0:
                     tilt_floor = dr[1]
-                frame = session.settled_or_new()
+                frame = session.rested_frame()
                 feats = aligner.extract(frame.image)
                 stats = brightness_stats(frame.image)
                 kf = m.add(frame.image, feats, dr[0], dr[1], captured_utc=utc_now(), brightness=stats["mean"],

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 import image_guided_ptz.stages.goto as goto_mod
@@ -61,8 +63,12 @@ def _wide_start(runner, rig):
         return (*runner._wide_start(s), s.zoom_estimate)
 
 
-def _is_right(loc, rig, m):
-    return loc.success and geo.angular_distance((loc.pan, loc.tilt), true_direction(m, rig)) <= FOUND_DEG
+# what the search upwards asks a session for when everything else is replaced
+CAMERA = SimpleNamespace(driver=SimpleNamespace(capabilities=SimpleNamespace(max_pulse_ms=2000)))
+
+
+def _is_right(loc, rig, m, within=FOUND_DEG):
+    return loc.success and geo.angular_distance((loc.pan, loc.tilt), true_direction(m, rig)) <= within
 
 
 def test_the_wrong_hint_is_really_wrong(runner):
@@ -119,10 +125,9 @@ def _lost(vision, tilt, **kw):
 
 @pytest.mark.parametrize("hint", [None, (START_PAN, -55.0)])
 def test_home_from_a_lost_view_searches_the_whole_map_less_often(runner, monkeypatch, vision, hint):
-    """One step up is a third of the picture height, 11.5 deg: from -55 deg the camera is lost at
-    the start and after the first step (-43.5), and seen after the second. Without a hint that is
-    two frames on the whole map each time. With one the first step does not ask the whole map; the
-    second does only if what it finds near the hint is weak."""
+    """One step up is two thirds of the picture height, 23 deg: from -55 deg the camera is lost at
+    the start and seen after the first step (-32). Without a hint that is two frames on the whole
+    map each time. With one the step asks the whole map only if what it finds near the hint is weak."""
     rig = _lost(vision, -55.0, speed_noise=0.0, duration_jitter_s=0.0)
     if hint:
         runner._remember_pose(*hint, 1.0, "test")
@@ -132,7 +137,7 @@ def test_home_from_a_lost_view_searches_the_whole_map_less_often(runner, monkeyp
     if hint:
         assert asked.count(None) <= 4 and len(asked) > 4, asked
     else:
-        assert asked.count(None) == 6, asked
+        assert asked.count(None) == 4, asked
 
 
 def test_a_lost_camera_with_a_wrong_hint_does_not_tilt_past_the_map(runner, vision):
@@ -175,7 +180,7 @@ def test_the_search_upwards_does_not_believe_a_weak_match_near_the_hint(runner, 
     monkeypatch.setattr(restore_mod, "move_by", lambda *a, **k: {"stalled": False})
     monkeypatch.setattr(restore_mod, "stable_localization",
                         lambda s, m, prior=None, where="": ((right if prior is None else weak), []))
-    loc, steps = restore_mod.tilt_up_search(None, runner.m, runner.model, LocalizationResult(False), WRONG)
+    loc, steps = restore_mod.tilt_up_search(CAMERA, runner.m, runner.model, LocalizationResult(False), WRONG)
     assert loc is right and len(steps) == 1
 
 
@@ -193,5 +198,5 @@ def test_the_search_upwards_asks_the_whole_map_before_it_has_passed_it(runner, m
 
     monkeypatch.setattr(restore_mod, "move_by", move_by)
     monkeypatch.setattr(restore_mod, "stable_localization", look)
-    loc, steps = restore_mod.tilt_up_search(None, runner.m, runner.model, LocalizationResult(False), (170.0, -55.0))
+    loc, steps = restore_mod.tilt_up_search(CAMERA, runner.m, runner.model, LocalizationResult(False), (170.0, -55.0))
     assert loc.success and len(steps) <= 4, steps

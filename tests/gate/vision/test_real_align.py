@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from image_guided_ptz.vision.align import FeatureAligner, Features
+from image_guided_ptz.vision.align import FeatureAligner, Features, ratio_matches
 
 
 def _textured_scene() -> np.ndarray:
@@ -129,3 +129,16 @@ def test_a_match_onto_one_spot_of_a_low_texture_view_is_not_a_success(small_worl
     # measured: 14 inliers, all on 1 point, in each of the three cases
     assert result.success is False, (result.inliers, result.scale)
     assert "collapse" in result.reason
+
+
+@pytest.mark.parametrize("sizes", [(700, 900), (2, 2), (129, 3), (128, 500)])
+def test_the_fast_matcher_finds_exactly_what_opencv_finds(sizes):
+    rng = np.random.default_rng(sum(sizes))
+    pool = rng.gamma(0.6, 40.0, (1200, 128)).clip(0, 255).round()  # like SIFT: many small values, some 255
+    ref = pool[rng.integers(0, 1200, sizes[0])].astype(np.float32)  # with repeats: equal distances occur
+    cur = (pool[rng.integers(0, 1200, sizes[1])] + rng.integers(-9, 10, (sizes[1], 128))).clip(0, 255).astype(np.float32)
+    want = [a for a, b in cv2.BFMatcher(cv2.NORM_L2).knnMatch(ref, cur, k=2) if a.distance < 0.75 * b.distance]
+    got = ratio_matches(ref, cur, 0.75)
+    assert [(m.queryIdx, m.trainIdx) for m in got] == [(m.queryIdx, m.trainIdx) for m in want]
+    assert np.allclose([m.distance for m in got], [m.distance for m in want], rtol=1e-6)
+    assert sizes[0] < 600 or len(got) > 50

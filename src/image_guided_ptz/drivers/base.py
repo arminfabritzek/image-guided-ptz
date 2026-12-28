@@ -68,6 +68,47 @@ class PulseRecord:
         return d
 
 
+@dataclass(frozen=True)
+class FocusInfo:
+    """How a camera's focus can be moved. ``steps``: only by short moves; a position is
+    then a number of steps from the end the negative direction leads to."""
+
+    kind: str  # "absolute" | "steps"
+    low: float = 0.0  # range of positions ("absolute" only)
+    high: float = 1.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@runtime_checkable
+class FocusDriver(Protocol):
+    """Optional: a driver that can also move the focus. Drivers without these methods
+    work as before; nothing calls them unless a place has a focus of its own."""
+
+    def focus_info(self) -> FocusInfo | None:
+        """None: this camera offers no focus control."""
+        ...
+
+    def focus_step(self, steps: float) -> None:
+        """Move the focus by up to ``FOCUS_MAX_STEPS`` steps (the sign is the direction),
+        then stop it (always, even on error)."""
+        ...
+
+    def focus_to(self, position: float) -> bool:
+        """Absolute move, or UnsupportedOperation. True: the lens is there and stands still.
+        False: the command was sent, and the camera does not tell when the lens arrives."""
+        ...
+
+    def set_autofocus(self, on: bool) -> bool:
+        """False: the camera did not confirm the change. UnsupportedOperation: this camera has
+        no focus control (not: it did not answer), so nothing is owed to it either."""
+        ...
+
+
+FOCUS_MAX_STEPS = 2.5
+
+
 @runtime_checkable
 class PtzDriver(Protocol):
     name: str
