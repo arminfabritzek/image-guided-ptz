@@ -1673,6 +1673,23 @@ the largest zoom, wide and zoomed places, a patrol, Stop, and the way home. All 
 
 Not run there: a complete new setup, the focus of a place, map learning, `fill_gaps`, and anything at night.
 
+## 0.4.0: a learning test stood on its limit
+
+`test_place_and_home_get_further_pictures_and_do_not_drift` was green on every real machine and red with the arithmetic of
+processors without FMA (`OPENBLAS_CORETYPE` Prescott, Nehalem, Sandybridge). An arrival is weak below 0.3 of the usual points,
+51 there, and the snow of the test keeps some 25 to 85. With one arithmetic the first arrival at the place had 50 points and
+waited for a second look, with the other it had 57, and nothing was learned at the place in five rounds. Both follow the rule.
+
+- No other amount of snow helps. With 40 different snows on two kinds of processor, the old test passed 26 and 28 times
+  (amount 0.15), 35 and 37 (0.18), 35 and 37 (0.2), 30 and 32 (0.22). With less snow place or home learned nothing in five
+  rounds, with more some visits did not arrive or learned too little. That is a rate and no yes or no.
+- The test now sets the usual points far above the snow, so that every arrival is weak. Before that it checks that place and
+  home both count their points. The limit had no exact test; it has one now, on both sides, and the counts of both
+  processors are kept as a recorded case. `src/` did not change.
+- Open: the test also wants every hit within 1.5 deg. The package promises 3 % of the picture width, about 1.9 deg there. The
+  test runs with one noise, where the largest value is 0.54 deg; with 320 other noises two hits were at 1.53 and 1.74 deg.
+  At least the second one used no learned picture, so it was no drift.
+
 ## 0.4.0 next to 0.3.0, with everything new switched off
 
 Compared pulse by pulse on the simulator, 8 noises, each action from the same start and the same data folder,

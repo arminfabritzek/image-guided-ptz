@@ -293,11 +293,18 @@ def test_place_and_home_get_further_pictures_and_do_not_drift(ctl, hours, streng
     c.go_home()
     c.set_map_learning(True)
     log = _results(c.runner.learning)
-    for _ in range(3):  # what is usual here
+    for _ in range(3):  # without snow everything is known
         assert c.go_to("tree", start=_true(rig))["hit"]
         assert c.go_home(start=_true(rig))["ok"]
         c.runner.learning.flush()
         hours.forward(1)
+    # This snow keeps some 25 to 85 points, and with the usual 170 here an arrival is weak below about 50: noise and
+    # processor would decide. Far more usual points make every arrival weak; the limit has exact tests of its own
+    # (test_map_learning_guards.py). How often a real snow teaches something in five rounds is a rate.
+    usual = c.runner.learning._usual
+    assert len(usual) == 2 and all(len(points) == 3 for points in usual.values()), usual  # place and home count
+    usual.update({key: [400] * 5 for key in usual})
+    c.runner.learning._save()
     _snow(rig, strength)
     seen = []
     for _ in range(5):

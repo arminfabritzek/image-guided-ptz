@@ -121,6 +121,44 @@ def _visit(ml, original, look, pose=SPOT):
     return ml.observe_reference("tree", "s", original, look, None, pose, 1.0)["result"]
 
 
+def _says_points(ml, original, monkeypatch, points):
+    """The next arrivals match the original with these many points, one after the other."""
+    real, points = ml.aligner.align, iter(points)
+
+    def align(reference, *a, **k):
+        r = real(reference, *a, **k)
+        return dataclasses.replace(r, inliers=next(points)) if reference is original.image else r
+
+    monkeypatch.setattr(ml.aligner, "align", align)
+
+
+@pytest.mark.parametrize("before, points, result", [
+    ([170, 170, 170], 51, "known"), ([170, 170, 170], 50, "waiting"),
+    ([170, 170], 40, "known"), ([170, 170], 39, "waiting"),  # two arrivals do not say what is usual
+    ([100, 100, 100], 40, "known"), ([100, 100, 100], 39, "waiting"),
+])
+def test_an_arrival_is_weak_below_three_tenths_of_the_usual_points(  # REF_WEAK_SHARE, REF_WEAK_MIN, REF_MIN_HITS
+        ml, deeper, original, monkeypatch, before, points, result):
+    ml._usual["tree|s"] = list(before)
+    look = _arrival(ml, deeper, 0)
+    _says_points(ml, original, monkeypatch, [points])
+    assert _visit(ml, original, look) == result
+
+
+@pytest.mark.parametrize("points, results", [
+    ([162, 170, 181, 50], ["known"] * 3 + ["waiting"]),
+    ([167, 164, 179, 57, 60, 51, 45, 39], ["known"] * 7 + ["waiting"]),
+])
+def test_the_points_two_processors_counted_in_the_same_snow(ml, deeper, original, monkeypatch, points, results):
+    """One drive in snow with points around the limit: a processor without FMA counted the second row and learned
+    nothing in five rounds. Both follow the rule. Every arrival that is not weak counts as usual, a weak one does
+    not: in the second row the usual points sink from 167 to 60 and the limit to its minimum of 40."""
+    ml._usual.pop("tree|s")
+    _says_points(ml, original, monkeypatch, points)
+    assert [_visit(ml, original, _arrival(ml, deeper, at)) for at in range(len(points))] == results
+    assert ml._usual["tree|s"] == points[:-1]
+
+
 def _gap_visit(ml, world, later, monkeypatch, off=1.0):
     """One visit of a gap at pan 45 from (3, -9); from the first step on the camera sees
     ``later``. ``off``: degrees between the calculated movement and the true one."""
