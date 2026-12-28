@@ -179,14 +179,18 @@ def run_places(args: argparse.Namespace) -> int:
             def show(ev: dict[str, Any]) -> None:
                 f = ev.get("final") or {}
                 print(f"{ev.get('finished_utc', '')[11:19]} {ev.get('slug')}: "
-                      f"{'TREFFER' if ev.get('hit') else 'daneben'} "
+                      f"{'hit' if ev.get('hit') else 'missed'} "
                       f"residual {f.get('residual_fov') if f.get('residual_fov') is None else round(100 * f['residual_fov'], 2)} % "
                       f"{ev.get('seconds', 0):.0f} s {ev.get('error') or ''}", flush=True)
             ctl.add_listener(show)
             run = ctl.run_patrol(max_seconds=args.max_seconds, max_visits=args.max_visits, only=only,
                                  dwell_override_s=args.dwell_s, stop_when_idle=args.stop_when_idle)
             _print({k: run.get(k) for k in ("id", "reason", "position", "seconds", "visits", "homes")})
-            return 130 if str(run.get("reason", "")).startswith("interrupted") else 0
+            reason = str(run.get("reason", ""))
+            if reason.startswith("interrupted"):
+                return 130
+            # not at home: too dark for the way, a safety stop, or a way home that no picture confirmed
+            return 2 if run.get("position") != "home" or "failed visits in a row" in reason else 0
         raise SystemExit(f"unknown places command {cmd}")
     finally:
         if cmd != "serve":

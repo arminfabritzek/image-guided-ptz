@@ -152,6 +152,7 @@ class Session:
         self.external_events: list[dict[str, Any]] = []
         self.last_settled: Frame | None = None
         self._pulses_at_settled = -1
+        self._settle_proven = False  # ``last_settled`` really stood still (not a lenient timeout)
         self.start_zoom_estimate: float | None = None  # zoom of the start view (1 = wide stop)
         self.zoom_estimate: float | None = None  # current zoom if known (e.g. after reaching the wide stop)
         # (pan, tilt) offset from the start view in degrees, if a stage knows it visually
@@ -208,6 +209,7 @@ class Session:
         self.start_frame = second
         self.last_settled = second
         self._pulses_at_settled = 0
+        self._settle_proven = check.still
         cv2.imwrite(str(self.out_dir / "start_keyframe.jpg"), second.image, [cv2.IMWRITE_JPEG_QUALITY, 95])
         (self.out_dir / "start_keyframe.json").write_text(
             json.dumps(
@@ -315,6 +317,9 @@ class Session:
             raise Preempted("another job takes the camera over")
         self.check_external_motion()
         self.log("pulse_intent", pan=pan, tilt=tilt, zoom=zoom, duration_ms=duration_ms, speed=speed, note=note)
+        # Until the pulse is on the list nothing else tells that the camera may have moved: a
+        # Ctrl-C or a failed command must not leave the old picture standing for the view now.
+        settled_at, self._pulses_at_settled, self._settle_proven = self._pulses_at_settled, -1, False
         turning = self.progress is not None and bool(pan or tilt)
         if turning:
             self.progress.begin_pulse(pan, tilt, duration_ms)
@@ -327,6 +332,7 @@ class Session:
         if turning:
             self.progress.finish(record.effective_window_s)
         self.pulses.append(record)
+        self._pulses_at_settled = settled_at  # now older than the last pulse
         self.log("pulse_done", record=record.to_dict(), note=note)
         return record
 
@@ -341,8 +347,14 @@ class Session:
 
     def settled_frame(self, seconds: float | None = None) -> Frame:
         """Wait the minimum (``settle_s`` or ``seconds``), then until the image
-        has settled (:mod:`image_guided_ptz.settle`); a timeout raises NotSettled."""
+        has settled (:mod:`image_guided_ptz.settle`); a timeout raises NotSettled.
+
+        The minimum is for a move that has just ended. If the picture has settled since the
+        last pulse, that wait is over: two fresh frames without motion are enough."""
         min_s = self.settle_s if seconds is None else seconds
+        if (seconds is None and self.settle_check and self._settle_proven
+                and self._pulses_at_settled == len(self.pulses)):
+            min_s = 0.0
         if not self.settle_check:
             self.settle(min_s)
             frame = self.read()
@@ -353,7 +365,7 @@ class Session:
             last = self.pulses[-1] if self.pulses else None
             # the sharpness before the move is a fair reference only if the zoom stayed (a
             # zoom step changes the sharpness of the view itself), over every pulse since
-            moved = self.pulses[self._pulses_at_settled:]
+            moved = self.pulses[self._pulses_at_settled:] if self._pulses_at_settled >= 0 else []
             ref = (settle.sharpness(self.last_settled.image)
                    if self.last_settled is not None and moved and not any(p.zoom for p in moved) else None)
             res = settle.wait_settled(self.read, self.clock.sleep, self.clock.now, min_s=min_s, max_extra_s=extra,
@@ -369,6 +381,7 @@ class Session:
                     self.log("settle_lenient", note="return/recovery continues with the last frame")
                     self.last_settled = res.frame
                     self._pulses_at_settled = len(self.pulses)
+                    self._settle_proven = False
                     return res.frame
                 raise settle.NotSettled(
                     f"image not settled {res.seconds:.1f} s after the move (cap {min_s + extra:.1f} s): "
@@ -376,6 +389,7 @@ class Session:
             frame = res.frame
         self.last_settled = frame
         self._pulses_at_settled = len(self.pulses)
+        self._settle_proven = True
         return frame
 
     def _save_unsettled(self, res: Any) -> None:
@@ -436,6 +450,7 @@ class Session:
         self.external_events.append(event)
         self.log("external_motion", **event)
         self.last_settled = frame
+        self._settle_proven = False
         if self.abort_on_external:
             raise SafetyAbort(f"camera moved without our command ({event}); another controller active?")
         return event
@@ -490,6 +505,7 @@ class Session:
         self.guard_external = getattr(self, "_guard_wanted", self.guard_external)
         self.last_settled = cur
         self._pulses_at_settled = len(self.pulses)
+        self._settle_proven = True
         return check
 
     def net_pulse_seconds(self) -> dict[str, float]:

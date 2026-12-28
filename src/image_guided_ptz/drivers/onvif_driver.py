@@ -1,6 +1,7 @@
 """ONVIF ContinuousMove driver (built for the SV3C, works for similar cameras).
 
-Only ContinuousMove + Stop are ever sent. Every pulse is bounded and the Stop
+Only ContinuousMove + Stop are ever sent to move the camera; the focus is touched
+only for places with a focus of their own. Every pulse is bounded and the Stop
 is issued in ``finally`` (with retries), whatever happens in between.
 """
 
@@ -12,12 +13,15 @@ from typing import Any
 from image_guided_ptz.clock import Clock, RealClock
 from image_guided_ptz.config import CameraSettings
 from image_guided_ptz.drivers.base import (
+    FOCUS_MAX_STEPS,
     Capabilities,
+    FocusInfo,
     PulseRecord,
     UnsupportedOperation,
     validate_pulse,
 )
 from image_guided_ptz.drivers.onvif_client import PtzClient, soap_fault_codes
+from image_guided_ptz.drivers.onvif_focus import FocusClient
 from image_guided_ptz.safety import describe_exception
 
 logger = logging.getLogger(__name__)
@@ -26,6 +30,14 @@ logger = logging.getLogger(__name__)
 SV3C_CAPABILITIES = Capabilities(
     variable_speed=False, position_feedback=False, absolute_move=False, zoom=True
 )
+
+
+FOCUS_STEP_S = 0.2  # one focus step of a camera that knows only continuous focus moves
+FOCUS_MIN_MOVE_S = 0.04
+FOCUS_STEPS_PER_RANGE = 40  # for relative moves: one step is this part of the declared range
+FOCUS_POLL_S = 0.2
+FOCUS_NO_ANSWER_S = 1.0  # no sign of a move for this long: the status does not follow the lens
+FOCUS_MAX_TRAVEL_S = 45.0  # longer than any lens takes from end to end
 
 
 class OnvifDriver:
@@ -45,6 +57,7 @@ class OnvifDriver:
         capabilities: Capabilities = SV3C_CAPABILITIES,
         profile_index: int = 0,
         client: Any | None = None,
+        focus_client: Any | None = None,
     ) -> None:
         self.clock = clock or RealClock()
         self.client = client or PtzClient(
@@ -56,6 +69,8 @@ class OnvifDriver:
         self.invert = (invert_pan, invert_tilt, invert_zoom)
         self._caps = capabilities
         self.last_record: PulseRecord | None = None
+        self._focus: dict[str, tuple[float, float] | None] | None = None
+        self._focus_client = focus_client
 
     @property
     def capabilities(self) -> Capabilities:
@@ -136,6 +151,107 @@ class OnvifDriver:
     def stop(self) -> None:
         if self._stop_with_retry() <= 0:
             raise RuntimeError("Stop could not be confirmed after retries")
+
+    # ------------------------------------------------------------- focus
+    @property
+    def focus_client(self) -> Any:
+        """Created on first use: most cameras never have their focus touched."""
+        if self._focus_client is None:
+            self._focus_client = FocusClient(self.client)
+        return self._focus_client
+
+    def _focus_options(self) -> dict[str, tuple[float, float] | None]:
+        if self._focus is None:
+            self._focus = self.focus_client.get_focus_options()
+        return self._focus
+
+    def focus_info(self) -> FocusInfo | None:
+        try:
+            options = self._focus_options()
+        except Exception as exc:  # noqa: BLE001 - no imaging service: no focus control
+            logger.info("no focus control: %s", describe_exception(exc))
+            return None
+        if options.get("absolute"):
+            low, high = options["absolute"]  # type: ignore[misc]
+            return FocusInfo("absolute", low, high)
+        return FocusInfo("steps") if options.get("continuous") or options.get("relative") else None
+
+    def focus_step(self, steps: float) -> None:
+        steps = max(-FOCUS_MAX_STEPS, min(FOCUS_MAX_STEPS, float(steps)))
+        options = self._focus_options()
+        speeds, distances = options.get("continuous"), options.get("relative")
+        if speeds:
+            seconds = max(FOCUS_MIN_MOVE_S, abs(steps) * FOCUS_STEP_S)
+            speed = max(speeds[0], min(speeds[1], self.speed if steps > 0 else -self.speed))
+            try:
+                self.focus_client.start_focus(speed)
+                self.clock.sleep(seconds)
+            finally:
+                self._stop_focus_with_retry()
+        elif distances:
+            part = (distances[1] - distances[0]) / FOCUS_STEPS_PER_RANGE
+            self.focus_client.relative_focus(max(distances[0], min(distances[1], steps * part)))
+            if not self._wait_for_lens():
+                self.clock.sleep(abs(steps) * FOCUS_STEP_S)
+        else:
+            raise UnsupportedOperation("this camera offers no focus control")
+
+    def _wait_for_lens(self) -> bool:
+        """An ONVIF focus move returns at once and the lens travels on, for seconds on a slow
+        one. Waits until the camera reports that it arrived. False: no status, or one that
+        shows no move at all (some cameras always answer the same)."""
+        began = self.clock.now()
+        moved, still, before = False, 0, None
+        while self.clock.now() - began < FOCUS_MAX_TRAVEL_S:
+            try:
+                moving, at = self.focus_client.focus_status()
+            except Exception as exc:  # noqa: BLE001 - optional in many cameras
+                logger.info("no focus status: %s", describe_exception(exc))
+                return False
+            shifted = before is not None and at is not None and at != before
+            before = at
+            if moving or shifted:
+                moved, still = True, 0
+            else:
+                still += 1
+                if moved and still >= 2:
+                    return True
+                if not moved and self.clock.now() - began >= FOCUS_NO_ANSWER_S:
+                    return False
+            self.clock.sleep(FOCUS_POLL_S)
+        raise RuntimeError(f"the focus still moves after {FOCUS_MAX_TRAVEL_S:.0f} s")
+
+    def _stop_focus_with_retry(self, retries: int = 3) -> None:
+        for attempt in range(1, retries + 1):
+            try:
+                self.focus_client.stop_focus()
+                return
+            except Exception as exc:  # noqa: BLE001 - keep trying to stop
+                logger.error("focus stop attempt %d failed: %s", attempt, describe_exception(exc))
+                self.clock.sleep(0.1)
+        raise RuntimeError("the focus stop could not be confirmed after retries")
+
+    def focus_to(self, position: float) -> bool:
+        span = self._focus_options().get("absolute")
+        if not span:
+            raise UnsupportedOperation("absolute focus not available on this camera")
+        self.focus_client.absolute_focus(max(span[0], min(span[1], float(position))))
+        return self._wait_for_lens()
+
+    def set_autofocus(self, on: bool) -> bool:
+        try:
+            return bool(self.focus_client.set_autofocus(on))
+        except Exception as exc:
+            if self._has_no_focus():
+                raise UnsupportedOperation("this camera offers no focus control") from exc
+            raise
+
+    def _has_no_focus(self) -> bool:
+        """The camera is known to have no focus commands; a lost request does not say that."""
+        try:
+            return not any(self._focus_options().values())
+        except Exception as exc:  # noqa: BLE001 - see above
+            return "support service" in str(exc).lower()  # the camera lists no imaging service
 
     def get_position(self) -> tuple[float, float, float]:
         raise UnsupportedOperation("SV3C GetStatus returns constant values")

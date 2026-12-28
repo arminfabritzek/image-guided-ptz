@@ -83,6 +83,7 @@ def _is_home(c, rig, res):
     fc = res["final_check"]
     assert off <= math.degrees(math.atan(math.hypot(*res["tolerance_px"].values()) / p.focal_wide)) + 0.1, (off, res)
     assert off == pytest.approx(math.degrees(math.atan(math.hypot(fc["dx"], fc["dy"]) / p.focal_wide)), abs=0.1)
+    return off
 
 
 def _watch_pulses(rig, monkeypatch):
@@ -370,6 +371,21 @@ def test_a_careful_drive_between_fast_ones_teaches_nothing_wrong(place_dir):  # 
     assert all(v == pytest.approx(1.0, abs=0.06) for v in c.runner.gain.values.values()), c.runner.gain.values
 
 
+def test_a_step_into_a_gap_leaves_the_gears_open_for_the_next_drive(steady):
+    from image_guided_ptz.stages import gaps
+
+    c, rig = steady
+    pan, tilt = _true(rig)
+    c.go_to_pose(pan + 15.0, tilt - 6.0, start=(pan, tilt))
+    gain = c.runner.gain
+    assert "pan" in gain.engaged and gain.directions["pan"] == 1
+    with c.runner._fast_session(rig, "gap", None) as s:
+        at = _true(rig)
+        gaps._step(s, c.runner, at, (at[0] - 8.0, at[1]))
+    assert s.pulses and gain.directions["pan"] == -1
+    assert "pan" not in gain.engaged  # the step may have ended inside the slack
+
+
 @pytest.mark.parametrize("told", [False, True])
 def test_after_somebody_else_moved_the_camera_the_gears_are_not_known(place_dir, told):  # noqa: F811
     rig = _rig(**EXACT)
@@ -514,10 +530,11 @@ def test_home_from_a_known_start_is_fast_and_exact(steady, monkeypatch):
     at = rig.clock.now()
     res = c.go_home(start=_true(rig))
     assert res["ok"] and res["fast"], res
-    _is_home(c, rig, res)
-    assert res["corrections"] <= 4 and not whole_map
+    # 3 px, the dead band of a careful alignment, are half a degree in these 400 px pictures
+    assert _is_home(c, rig, res) <= 0.75
+    assert res["corrections"] <= 8 and not whole_map
     motor = sum(r.effective_window_s for _, r in sent)
-    assert rig.clock.now() - at <= motor + 6.0
+    assert rig.clock.now() - at <= motor + 12.0
 
 
 def test_home_from_far_away_corrects_once_instead_of_giving_up(place_dir):  # noqa: F811
@@ -531,12 +548,87 @@ def test_home_from_far_away_corrects_once_instead_of_giving_up(place_dir):  # no
     _is_home(c, rig, res)
 
 
+def test_the_fast_way_home_rests_nearly_as_exactly_as_the_careful_one(ctl):
+    c, rig = ctl
+    home = c.runner.home_view().wide_pose
+    off = []
+    for pan, tilt in ((-24.0, -9.0), (18.0, -19.0), (29.0, -6.0), (-12.0, -21.0), (7.0, -15.0), (-28.0, -17.0)):
+        for axis, v in ((rig.sim_camera.state.pan, pan), (rig.sim_camera.state.tilt, tilt)):
+            axis.motor = axis.cam = v
+        rig.clock.sleep(1.0)
+        res = c.runner.go_home_from(rig, (pan + 0.4, tilt - 0.4, 1.0))
+        assert res["ok"], res
+        if res.get("fast"):  # else the first look was not confirmed and the careful way followed
+            off.append(geo.angular_distance(_true(rig), home))
+            _is_home(c, rig, res)  # each within its own tolerance
+    assert len(off) >= 4 and sorted(off)[len(off) // 2] <= 0.6, off
+
+
+def _home_with_errors(c, rig, monkeypatch, errors):
+    """The fast way home; the first pictures at its end say ``errors`` (px right, px down)."""
+    c.go_to_pose(*_far(c.runner.m, _true(rig)), start=_true(rig))
+    real, left = FeatureAligner.align, list(errors)
+
+    def seen(self, reference, image, **kwargs):
+        res = real(self, reference, image, **kwargs)
+        if "reference_anchor" in kwargs and left:
+            dx, dy = left.pop(0)
+            res = dataclasses.replace(res, pixel_dx=dx, pixel_dy=dy)
+        return res
+
+    monkeypatch.setattr(FeatureAligner, "align", seen)
+    res = c.go_home(start=_true(rig))
+    assert res["ok"] and res.get("fast") and not left, res
+    return res
+
+
+def test_a_pan_correction_coasts_to_its_end_before_the_tilt_starts(steady, monkeypatch):
+    """A new command ends the coasting of the axis before. Every pan step was then 1 deg short, the next
+    one had to repair it, and the camera swung around the goal: 19 s for a way home of 10 s."""
+    c, rig = steady
+    steps, moved, last = [], [], {}
+    real = rig.driver.pulse
+
+    def pulse(**kw):
+        at = rig.sim_camera.true_pose()[0]
+        if steps and kw.get("tilt") and steps[-1][0] == "pan":
+            real_end = real(**kw)
+            steps.append(("tilt",))
+            moved.append((abs(rig.sim_camera.true_pose()[0] - steps[-2][1]), steps[-2][2]))
+            return real_end
+        if kw.get("pan"):
+            way = 1 if kw["pan"] > 0 else -1
+            fit = c.runner.model.fit_for("pan", way, reversal=last.get("pan", way) != way)
+            last["pan"] = way
+            steps.append(("pan", at, fit.angle(kw["duration_ms"])))
+        return real(**kw)
+
+    monkeypatch.setattr(rig.driver, "pulse", pulse)
+    arrived = []
+    inner = c.runner._fast
+    monkeypatch.setattr(c.runner, "_fast", lambda *a, **k: (inner(*a, **k), arrived.append(len(moved)))[0])
+    _home_with_errors(c, rig, monkeypatch, [(30.0, 30.0)])
+    corrections = moved[arrived[-1]:]  # what followed the drive itself
+    assert corrections and all(true == pytest.approx(planned, abs=0.4) for true, planned in corrections), corrections
+
+
+def test_the_way_home_does_not_back_off_from_what_is_near_enough(steady, monkeypatch):
+    """3 px beside home (4 are the tolerance in these small pictures), and the smallest step is longer. The
+    camera drove away and came back, up to twice per axis, and stood no better than before."""
+    c, rig = steady
+    for fit in c.runner.model.axes.values():
+        fit.min_effective_ms = 500.0
+    for dx in (3.0, -3.0):  # one of the two lies ahead: only there it would back off
+        res = _home_with_errors(c, rig, monkeypatch, [(dx, 0.0)])
+        assert res["corrections"] == 0, (dx, res)
+
+
 def test_home_accepts_the_return_tolerance_when_small_steps_swing(steady, monkeypatch):
     # a real camera with slow commands swung around the home view, ended outside the
     # tolerance and drove the careful way although it had been close enough before
     c, rig = steady
     c.go_to_pose(*_far(c.runner.m, _true(rig)), start=_true(rig))
-    errors = [12.0, -16.0, 18.0, -12.0, 17.0, -17.0]
+    errors = [12.0, -16.0, 18.0, -12.0, 17.0, -17.0, 16.0, -18.0, 17.0, -16.0, 18.0, -17.0, 15.0, 17.0, -12.0]
     real, seen = FeatureAligner.align, []
 
     def swinging(self, reference, image, **kwargs):
@@ -549,7 +641,7 @@ def test_home_accepts_the_return_tolerance_when_small_steps_swing(steady, monkey
     monkeypatch.setattr(FeatureAligner, "align", swinging)
     res = c.go_home(start=_true(rig))
     assert res["ok"] and res.get("fast"), res
-    assert seen == [12.0, -16.0, 18.0, -12.0]
+    assert not errors and seen[-1] == -12.0  # as near as it had been before the finer steps
     assert abs(res["final_check"]["dx"]) <= res["tolerance_px"]["pan"]
 
 
@@ -740,11 +832,12 @@ def test_progress_follows_a_careful_drive_too(place_dir, monkeypatch, share):  #
     seen, sent = _watch_progress(c, rig, monkeypatch), _watch_pulses(rig, monkeypatch)
     start, far = _true(rig), _far(c.runner.m, _true(rig))
     c.runner.create(rig, "far", target_from_pose(c.runner.m, *far, 1.0))
-    # on the way as in a fast drive; then the end is located, and the small steps that follow turn
-    # back and forth, each through the whole gear slack
-    limit = max(_may_be_off(rig, share, geo.angular_distance(start, far)), _may_be_off(rig, share, 5.0, slack=1.0))
+    # as in a fast drive; the small steps after it turn back and forth, and the gear slack of each is known
+    limit = _may_be_off(rig, share, geo.angular_distance(start, far))
     assert len(seen) > len(sent) >= 3 and max(seen) <= limit + 0.3, (max(seen), limit)
     assert geo.angular_distance(start, _true(rig)) > 30.0
+    # Without the slack in the calculation every step back left it 1.8 (pan) or 3 deg (tilt) further off.
+    assert seen[-1] <= 1.0, seen[-8:]
     assert c.drive_progress() is None, "the end is located"
 
 
@@ -758,3 +851,16 @@ def test_a_failed_careful_drive_leaves_its_calculated_end(ctl, monkeypatch):
     assert left and not left["running"]
     assert geo.angular_distance((left["pan"], left["tilt"]), _true(rig)) <= 5.0
     assert c.runner._near() == (left["pan"], left["tilt"]), "the next search begins there"
+
+
+def test_the_pixel_limits_of_the_last_alignment_scale_with_the_picture():
+    from types import SimpleNamespace as NS
+
+    def limits(width):
+        c = PlaceRunner._fast_align_config(NS(m=NS(width=width)))
+        return [c.deadband_px, c.home_tolerance_px, c.home_tolerance_max_px, c.backoff_px, c.overshoot_px]
+
+    at_800 = limits(800)
+    assert at_800[:3] == [6.0, 8.0, 25.0]
+    assert limits(400) == pytest.approx([v / 2 for v in at_800])
+    assert limits(1600) == pytest.approx([v * 2 for v in at_800])

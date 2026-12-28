@@ -13,7 +13,8 @@ differs is different too, with one exception: pulse lengths are rounded to whole
 so the last digit of a processor can turn one. If a test differs only by single milliseconds,
 it is listed apart and is no fault of the package; the test's value lies on a rounding step.
 
-Exit code 1 on any difference, 0 if there are none or only single milliseconds."""
+Exit code 1 on any difference, with --at-least also on too few tests; 2 with --all if only files are
+missing; 0 if there is no difference or only single milliseconds."""
 
 from __future__ import annotations
 
@@ -74,11 +75,13 @@ def differences(a: dict, b: dict) -> tuple[list[str], bool]:
     return out, only_ms
 
 
-def compare_all(folder: str, expected: list[str] | None = None) -> int:
+def compare_all(folder: str, expected: list[str] | None = None, at_least: int = 0) -> int:
     """Every file of an end-stop model against the first one of that model. A missing file is an
     error, but what is there is compared all the same: a machine that never started (GitHub has
     few Macs) then reads differently from two machines that disagree. Ends with 1 when two
-    disagree, with 2 when only files are missing. ``expected``: names of the machines."""
+    disagree, with 2 when only files are missing. ``expected``: names of the machines.
+    ``at_least``: ends with 1 as well when a file has fewer tests; two machines that both ran
+    almost nothing agree, and that proves nothing."""
     there = Path(folder)
     names = sorted({str(p).partition(".gw")[0] for p in there.iterdir()}) if there.is_dir() else []
     models: dict[str, list[str]] = {}
@@ -93,9 +96,14 @@ def compare_all(folder: str, expected: list[str] | None = None) -> int:
         for other in others:
             print(f"== {Path(first).name} / {Path(other).name}")
             worst = max(worst, compare(first, other))
+    for name in names:
+        tests = sum(1 for t in load(name).values() if t["outcome"] != "built")  # without the shared fixtures
+        if tests < at_least:
+            print(f"{Path(name).name}: only {tests} tests, at least {at_least} are expected")
+            worst = 1
     if missing:
         print(f"files are missing: {', '.join(absent) or 'compare the list'}; there are {[Path(n).name for n in names]}")
-        print("the others DIFFER" if worst else "nothing is proven about the missing ones; no difference in the others")
+        print("the others DIFFER or are too short" if worst else "nothing is proven about the missing ones; no difference in the others")
         return worst or 2
     return worst
 
@@ -104,11 +112,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--all", metavar="FOLDER")
     ap.add_argument("--expect", metavar="NAMES", help="with --all: machines that must be there, for example a,b")
+    ap.add_argument("--at-least", metavar="N", type=int, default=0, help="with --all: tests every file must have")
     ap.add_argument("files", nargs="*")
     args = ap.parse_args()
     if len(args.files) != (0 if args.all else 2):
         ap.error("two files, or --all FOLDER")
-    return compare_all(args.all, args.expect.split(",") if args.expect else None) if args.all else compare(*args.files)
+    if args.all:
+        return compare_all(args.all, args.expect.split(",") if args.expect else None, args.at_least)
+    return compare(*args.files)
 
 
 def compare(name_a: str, name_b: str) -> int:

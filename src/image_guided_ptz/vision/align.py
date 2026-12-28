@@ -11,7 +11,10 @@ NOTICE) and extended:
 
 from __future__ import annotations
 
+import hashlib
 import math
+import threading
+from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -103,6 +106,36 @@ class Features:
         return cls(data["points"], data["sizes"], desc, w, h, method)
 
 
+# rows compared at once: the block of distances then stays in the processor's cache
+MATCH_BLOCK = 128
+
+
+def ratio_matches(ref: np.ndarray, cur: np.ndarray, ratio: float) -> list[Any]:
+    """The ratio-test matches of ``cv2.BFMatcher.knnMatch(k=2)``, about five times faster.
+
+    |a - b|^2 = |a|^2 + |b|^2 - 2ab, with the products from the matrix library. Not an
+    approximation: SIFT values are whole numbers up to 255 and every sum stays below
+    2^24, where float32 is exact."""
+    n_cur = np.einsum("ij,ij->i", cur, cur)
+    n_ref = np.einsum("ij,ij->i", ref, ref)
+    columns = cur.T
+    out: list[Any] = []
+    for at in range(0, len(ref), MATCH_BLOCK):
+        block = ref[at: at + MATCH_BLOCK]
+        d = block @ columns
+        d *= -2.0
+        d += n_cur
+        rows = np.arange(len(block))
+        nearest = d.argmin(axis=1)
+        first = d[rows, nearest]
+        d[rows, nearest] = np.inf
+        own = n_ref[at: at + MATCH_BLOCK]
+        d1 = np.sqrt(np.maximum(first + own, 0.0))
+        d2 = np.sqrt(np.maximum(d.min(axis=1) + own, 0.0))
+        out += [cv2.DMatch(at + int(i), int(nearest[i]), float(d1[i])) for i in np.flatnonzero(d1 < ratio * d2)]
+    return out
+
+
 # A transform that maps the reference onto (almost) one spot is no alignment. Many
 # features of a textured reference can match the few keypoints of an almost plain view;
 # RANSAC then fits such a collapsed transform with many "inliers" (scale 0 or nearly 0).
@@ -110,6 +143,12 @@ class Features:
 # ratio between two views of the cameras this package drives (docs/decisions.md).
 MIN_DISTINCT_INLIER_POINTS = 4
 MIN_PLAUSIBLE_SCALE = 0.02
+
+
+# Pictures whose features are kept: a pulse is judged on the picture before and after it, so
+# without this every picture went through the detector two or three times (the slowest step
+# on a small computer). Eight cover an alignment with its reference; about 1.3 MB each.
+FEATURES_KEPT = 8
 
 
 class FeatureAligner:
@@ -156,9 +195,29 @@ class FeatureAligner:
         self.ransac_threshold_px = max(0.5, float(ransac_threshold_px))
         self.max_dimension = max(320, int(max_dimension))
         self._matcher = cv2.BFMatcher(self._norm, crossCheck=False)
+        self._kept: OrderedDict[tuple[Any, ...], Features] = OrderedDict()
+        self._kept_lock = threading.Lock()
 
     # ------------------------------------------------------------------ features
     def extract(self, image: np.ndarray) -> Features:
+        """Features of ``image``; the same picture (by content) is not searched twice. The
+        result is shared: do not change it."""
+        if image is None or image.size == 0:
+            return self._detect(image)
+        key = (image.shape, image.dtype.str, hashlib.blake2b(np.ascontiguousarray(image), digest_size=16).digest())
+        with self._kept_lock:
+            found = self._kept.get(key)
+            if found is not None:
+                self._kept.move_to_end(key)
+                return found
+        found = self._detect(image)
+        with self._kept_lock:
+            self._kept[key] = found
+            while len(self._kept) > FEATURES_KEPT:
+                self._kept.popitem(last=False)
+        return found
+
+    def _detect(self, image: np.ndarray) -> Features:
         gray, _bgr, factor = self._prepare(image)
         keypoints, descriptors = self._detector.detectAndCompute(gray, None)
         if self.method == "akaze" and len(keypoints) > self.max_features:
@@ -210,7 +269,9 @@ class FeatureAligner:
             return []
         d_ref, d_cur = ref.descriptors, cur.descriptors
         if self._norm == cv2.NORM_L2:
-            d_ref, d_cur = d_ref.astype(np.float32), d_cur.astype(np.float32)
+            d_ref, d_cur = d_ref.astype(np.float32, copy=False), d_cur.astype(np.float32, copy=False)
+            if ref.method == cur.method == "sift":
+                return ratio_matches(d_ref, d_cur, self.ratio_threshold)
         pairs = self._matcher.knnMatch(d_ref, d_cur, k=2)
         return [
             first

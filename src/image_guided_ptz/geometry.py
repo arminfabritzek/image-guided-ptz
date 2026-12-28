@@ -164,6 +164,26 @@ def pose_from_homography(
     return pose_after_rotation(pose_i, r)
 
 
+def overlap_points(h: np.ndarray, size_i: tuple[int, int], size_j: tuple[int, int]) -> tuple[np.ndarray, np.ndarray] | None:
+    """The same points in picture i and in picture j, spread over the part both show."""
+    xs, ys = np.meshgrid(np.linspace(0, size_i[0], 21), np.linspace(0, size_i[1], 13))
+    here = np.column_stack([xs.ravel(), ys.ravel()])
+    there = here @ np.asarray(h, dtype=float)[:, :2].T + np.asarray(h, dtype=float)[:, 2]
+    ahead = there[:, 2] > 1e-9
+    here, there = here[ahead], there[ahead, :2] / there[ahead, 2:]
+    common = ((there >= 0) & (there < size_j)).all(axis=1)
+    return (here[common], there[common]) if common.sum() >= 6 else None
+
+
+def rays(points: np.ndarray, focal: float, size: tuple[int, int], bend: float = 0.0) -> np.ndarray:
+    """The directions of points of a picture, as unit vectors. ``bend``: how much a lens that draws
+    straight lines as barrels presses the edge of the picture together."""
+    u = (points - np.array(size) / 2.0) / focal
+    u = u * (1.0 + bend * (u ** 2).sum(axis=-1, keepdims=True))
+    out = np.concatenate([u, np.ones((*u.shape[:-1], 1))], axis=-1)
+    return np.asarray(out / np.linalg.norm(out, axis=-1, keepdims=True))
+
+
 def rotation_axis_angle(r: np.ndarray) -> tuple[np.ndarray, float]:
     angle = math.acos(max(-1.0, min(1.0, (np.trace(r) - 1.0) / 2.0)))
     axis = np.array([r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1]])

@@ -7,6 +7,7 @@ import errno
 import json
 import logging
 import sys
+from pathlib import Path
 from typing import Any
 
 from image_guided_ptz import __version__
@@ -55,7 +56,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     cfg = SetupConfig(data_dir=Path(args.data_dir).expanduser(), sim=args.sim, max_seconds=args.max_seconds,
                       home_override=args.home, seed=args.seed, argv=list(sys.argv[1:]),
                       home_reference=None if args.sim else DATA_DIR / "home.json", new_home=args.new_home,
-                      redo_zoom=args.redo_zoom)
+                      redo_zoom=args.redo_zoom, skip_zoom=args.skip_zoom)
     rig = _rig(args, max_pulse_ms=2000)
     try:
         result = run_setup(rig, cfg)
@@ -100,6 +101,30 @@ def cmd_settle_report(args: argparse.Namespace) -> int:
     journals = [d / "journal.jsonl" for d in sorted(SESSIONS_DIR.iterdir())
                 if d.is_dir() and d.name >= since and (d / "journal.jsonl").exists()]
     print(json.dumps(aggregate(journals), indent=2))
+    return 0
+
+
+def cmd_map_learning(args: argparse.Namespace) -> int:
+    from image_guided_ptz.learning import MapLearning
+
+    if not (args.data_dir / "map" / "map.json").exists():
+        print(f"{args.data_dir} holds no setup map", file=sys.stderr)
+        return 1
+    learning = MapLearning(args.data_dir)
+    try:
+        if args.action in ("on", "off"):
+            out: object = learning.set_enabled(args.action == "on")
+        elif args.action == "undo":
+            if not args.all and args.id is None:
+                print("undo needs an id or --all", file=sys.stderr)
+                return 2
+            out = learning.undo_all() if args.all else learning.undo(args.id)
+        else:
+            out = {**learning.state(), "areas": learning.areas()}
+    except KeyError as exc:
+        print(exc.args[0], file=sys.stderr)
+        return 1
+    print(json.dumps(out, indent=2))
     return 0
 
 
@@ -171,7 +196,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=1, help="seed of the random relocalization pose")
     p.add_argument("--new-home", action="store_true",
                    help="the current view becomes the new home view (skips the check that the camera starts at home)")
-    p.add_argument("--redo-zoom", action="store_true",
+    zoom = p.add_mutually_exclusive_group()
+    zoom.add_argument("--skip-zoom", action="store_true",
+                      help="leave out the zoom measurement: the map is ready much earlier, zoomed places stay blocked "
+                           "until --redo-zoom; exit 5 (if all levels are measured already: no further ones)")
+    zoom.add_argument("--redo-zoom", action="store_true",
                    help="run only the zoom stage again (after 'zoom table incomplete'); exit 5 while it stays incomplete")
     p.set_defaults(handler=cmd_setup)
 
@@ -188,6 +217,13 @@ def build_parser() -> argparse.ArgumentParser:
     from image_guided_ptz.places_cli import add_places_parser
 
     add_places_parser(sub, cmd_places)
+
+    p = sub.add_parser("map-learning", help="views the map learned by itself: show, switch, take back (no camera needed)")
+    p.add_argument("action", choices=["status", "on", "off", "undo"], nargs="?", default="status")
+    p.add_argument("id", nargs="?", help="with undo: the entry, for example v12")
+    p.add_argument("--all", action="store_true", help="with undo: everything")
+    p.add_argument("--data-dir", type=Path, required=True)
+    p.set_defaults(handler=cmd_map_learning)
 
     p = sub.add_parser("return-home", help="return to the start view of the last session")
     p.set_defaults(handler=cmd_return_home)

@@ -170,7 +170,7 @@ def test_a_place_can_be_drawn_on_a_picture_of_another_size(place_dir):  # noqa: 
 
 
 @pytest.mark.parametrize("times", [
-    1.5, pytest.param(3, marks=pytest.mark.xfail(strict=True, reason=(
+    1.5, pytest.param(3, marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
         "fault in control.visual_align: the scale between the two picture sizes is read as a zoom; from a reference "
         "of twice the width on it is below MIN_PLAUSIBLE_ZOOM, and every match counts as lost"))),
 ])

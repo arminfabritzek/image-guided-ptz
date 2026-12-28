@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from image_guided_ptz import geometry as geo
+from image_guided_ptz.control import QUICK_ZOOM_EXTRA_LN
 from image_guided_ptz.follow import FollowConfig, Follower, FollowState, Observation, TargetSlot, plan_step
 from image_guided_ptz.session import Session
 
@@ -115,6 +116,27 @@ def test_a_zoom_pulse_that_more_than_doubles_the_picture_is_measured(tmp_path):
     res, f, intents = _follow(rig, model, tgt, tmp_path)
     assert [e["duration_ms"] for e in intents if e["zoom"]] == [1000] and rig.sim_camera.true_pose()[2] > 2.05
     assert res["zoom"] == pytest.approx(rig.sim_camera.true_pose()[2], rel=0.02)
+
+
+def test_following_does_not_swing_around_the_largest_zoom(tmp_path):
+    """A small object, and a camera that zooms in 1.4 times as far as its model says and far beyond the
+    limit (4x here): one pulse passes the limit. Being a little above it is no reason to zoom out again."""
+    rig, model = _setup(zoom_rate=1.4 * math.log(10.0) / 5.0)
+    model.zoom.rate_out *= 1.4  # only the way in is off, as measured on a real camera
+    tgt = SimTarget(rig, lambda t: (0.0, -8.0), 0.8, visible=lambda t: t < 60.0)
+    res, f, intents = _follow(rig, model, tgt, tmp_path, zoom=1.0)
+    directions = [e["zoom"] > 0 for e in intents if e["zoom"]]
+    assert directions and all(directions), directions
+    assert 3.0 < rig.sim_camera.true_pose()[2] < 5.5
+
+
+def test_above_the_largest_zoom_only_a_large_object_moves_the_zoom():
+    _, model = _setup()
+    st = FollowState(zoom=4.4, tilt=-10.0, zoom_max=4.0)
+    small, large = (Observation(0.5, 0.5, area, 0.18, 0.0) for area in (0.02, 0.6))
+    assert plan_step(small, st, model, FollowConfig()) == []
+    (out,) = plan_step(large, st, model, FollowConfig())
+    assert out.axis == "zoom" and out.direction < 0
 
 
 def test_dead_zone_no_jitter(tmp_path):
@@ -253,7 +275,7 @@ class SimTargetSlot(SimTarget):
         pass
 
 
-def _controller(sim_map, tmp_path, **rig_kw):  # noqa: F811
+def _controller(sim_map, tmp_path, zoom=1.6, **rig_kw):  # noqa: F811
     from image_guided_ptz.api import PlaceController
     from image_guided_ptz.places import target_from_pose
 
@@ -262,7 +284,7 @@ def _controller(sim_map, tmp_path, **rig_kw):  # noqa: F811
     ctl = PlaceController(data, rig=rig)
     m = ctl.runner.m
     for name, kf in (("links", m.keyframes[0]), ("rechts", m.keyframes[-1])):
-        ctl.runner.create(rig, name, target_from_pose(m, kf.pan, kf.tilt, 1.6), dwell_s=20.0, interval_s=3600.0)
+        ctl.runner.create(rig, name, target_from_pose(m, kf.pan, kf.tilt, zoom), dwell_s=20.0, interval_s=3600.0)
     ctl.runner.go_home(rig)
     return ctl, rig
 
@@ -398,11 +420,16 @@ def _visiting(ctl, slug):
     return st.get("state") == "visiting" and st.get("place") == slug
 
 
-def test_following_takes_a_visit_over_on_its_way_and_the_place_is_visited_afterwards(sim_map, tmp_path):  # noqa: F811
+@pytest.mark.parametrize("zoom, pulses, zoom_known", [(1.6, 1, True), (2.3, 1, True), (1.6, 3, False)])
+def test_following_takes_a_visit_over_on_its_way_and_the_place_is_visited_afterwards(sim_map, tmp_path, zoom, pulses, zoom_known):  # noqa: F811
     """A target shows up while the patrol drives to its second place: following takes
     the camera at the next pulse (no zoom-out first, the visit is not counted), the
-    target leaves, the camera goes home, and the place is visited afterwards."""
-    ctl, rig = _controller(sim_map, tmp_path)
+    target leaves, the camera goes home, and the place is visited afterwards. After the
+    third pulse the zoom is 1.0x by calculation only: following looks for the stop itself.
+    From 2.3x the first pulse ends at 1.2x: still known, so following may zoom in. That case has a motor
+    without noise: with it, one pulse ends anywhere from 1.05x to 1.44x."""
+    steady = {"speed_noise": 0.0, "duration_jitter_s": 0.0} if zoom > 2.0 else {}
+    ctl, rig = _controller(sim_map, tmp_path, zoom=zoom, **steady)
     on = {"pulses": 0}
     events = []
 
@@ -410,7 +437,7 @@ def test_following_takes_a_visit_over_on_its_way_and_the_place_is_visited_afterw
         if "t" in on or not _visiting(ctl, "rechts"):
             return
         on["pulses"] += 1
-        if on["pulses"] == 3:  # on the way, after the third pulse of this visit
+        if on["pulses"] == pulses:  # on the way
             pan, tilt, zoom = rig.sim_camera.true_pose()
             on.update(t=rig.clock.now(), where=(pan + 1.5, tilt - 1.0), zoom=zoom)
 
@@ -423,7 +450,20 @@ def test_following_takes_a_visit_over_on_its_way_and_the_place_is_visited_afterw
     assert kinds == ["visit", "follow_started", "target_lost", "visit"], kinds
     assert [e["slug"] for e in events if e.get("event", "visit") == "visit"] == ["links", "rechts"]
     (taken,) = run["taken_over"]
-    assert taken["slug"] == "rechts" and taken["zoom"] == pytest.approx(on["zoom"], rel=0.15), (taken, on)
+    assert taken["slug"] == "rechts" and (zoom_known or on["zoom"] == 1.0), (taken, on)
+    if zoom > 2.0:
+        assert 1.15 < on["zoom"] < 1.35 and taken["zoom"] is not None, (taken, on)
+    if taken["zoom"] is None:  # the first pulse may already reach the stop by calculation
+        # The way out, ln(zoom) + QUICK_ZOOM_EXTRA_LN, goes in two equal pulses here, so the first one
+        # reaches 1.0x by calculation only from ln(zoom) <= QUICK_ZOOM_EXTRA_LN. The true zoom is read
+        # when the pulse returns, while the camera still coasts: a motor slower than calculated by the
+        # share s is then up to s * QUICK_ZOOM_EXTRA_LN short of it. Four sigma of the simulator's speed
+        # noise (1 run in 30000); four sigma of its start jitter (16 ms) are made up for by the 15 ms
+        # the command itself takes longer than the pulse.
+        slow = 4 * rig.sim_camera.params.speed_noise
+        assert on["zoom"] < math.exp(slow * QUICK_ZOOM_EXTRA_LN), (taken, on)
+    else:
+        assert zoom_known and taken["zoom"] == pytest.approx(on["zoom"], rel=0.15), (taken, on)
     assert all(v["hit"] for v in run["visits"]) and len(run["visits"]) == 2, run["visits"]
     assert events[2]["home"]["ok"] and events[2]["pulses"] >= 1
     # the taken-over visit is logged but not judged

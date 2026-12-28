@@ -10,8 +10,9 @@ import numpy as np
 import pytest
 
 from image_guided_ptz import geometry as geo
-from image_guided_ptz import guard, settle
-from image_guided_ptz.drivers.simulated import SimWorld, small_test_params
+from image_guided_ptz import focus, guard, settle
+from image_guided_ptz.clock import VirtualClock
+from image_guided_ptz.drivers.simulated import SimCamera, SimulatedFrameSource, SimWorld, real_like_params, small_test_params
 from image_guided_ptz.stages import setup as setup_stage
 from image_guided_ptz.vision.align import FeatureAligner, Features
 
@@ -179,3 +180,13 @@ def test_a_real_match_agrees_with_the_geometry(world, a, b):
         p, q = (h @ np.array([x, y, 1.0]) for h in (true, r.H))
         worst = max(worst, float(np.hypot(*(p[:2] / p[2] - q[:2] / q[2]))))
     assert worst < 1.0  # measured at most 0.15 (Mac), 0.22 (x86, with and without AVX)
+
+
+def test_the_focus_sharpness_does_not_depend_on_the_light_and_peaking_marks_edges():
+    image = SimulatedFrameSource(SimCamera(real_like_params(seed=5, start_tilt=-8.0), VirtualClock())).read().image
+    dark, blurred = (image * 0.5).astype(np.uint8), cv2.GaussianBlur(image, (0, 0), 3.0)
+    whole = focus.sharpness(image)
+    assert focus.sharpness(dark) == pytest.approx(whole, rel=0.15)
+    assert focus.sharpness(blurred) < 0.5 * whole
+    sharp, soft = (int((focus.peaking(i) == (200, 40, 255)).all(axis=-1).sum()) for i in (image, blurred))
+    assert sharp > 20 * max(1, soft)

@@ -62,7 +62,7 @@ def define_view(rig: Rig, model: MotionModel, m: KeyframeMap, *, name: str, home
             report["tilt_up"] = {k: v for k, v in _tilt_up_to_stop(s, model).items() if k != "steps"}
             if not report["tilt_up"]["reached_stop"]:
                 report["error"] = "upper tilt stop not reached"
-            reference = s.settled_frame()
+            reference = s.settled_frame(s.settle_s)  # stored for good: the full wait
             zoom = 1.0
         loc = localize(m, s.aligner, s.settled_or_new().image)
         report["localization"] = loc.to_dict()

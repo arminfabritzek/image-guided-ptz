@@ -56,6 +56,10 @@ def _fast_home(tmp_path, monkeypatch, rec):
     monkeypatch.setattr(runner, "_fast_session", lambda *a, **k: s)
     _found_in_turn(monkeypatch, rec["found"])
     rig = SimpleNamespace(clock=s.clock, driver=s, frames=s)
+    # recorded before the way home came closer than "near enough": the tape ends there
+    near_enough = getattr(runner, "_fast_to_view", None)
+    if near_enough is not None:  # the code before the repair had no such step
+        monkeypatch.setattr(runner, "_fast_to_view", lambda *a, fine: near_enough(*a))
     return runner._fast_home(rig, tuple(rec["start"]), None), s
 
 

@@ -57,11 +57,11 @@ def model(name: str = "demo") -> MotionModel:
 
 
 def bare_map(root: Path, data: dict[str, Any]) -> KeyframeMap:
-    """A map of poses and matches, without pictures."""
+    """A map of poses and matches, without pictures. A sixth value of a pair: was it used for the map?"""
     root.mkdir(parents=True, exist_ok=True)
     views = [{"id": i, "pan": v[0], "tilt": v[1], "zoom": 1.0, "captured_utc": "", "image": "", "features": "",
               "brightness": 128.0, "dr_pan": v[2], "dr_tilt": v[3]} for i, v in enumerate(data["views"])]
-    edges = [{"i": e[0], "j": e[1], "success": True, "inliers": e[2], "quality": e[3],
+    edges = [{"i": e[0], "j": e[1], "success": e[5] if len(e) > 5 else True, "inliers": e[2], "quality": e[3],
               "H": np.reshape(e[4], (3, 3)).tolist()} for e in data["pairs"]]
     (root / "map.json").write_text(json.dumps({
         "focal_wide_px": data["focal"], "width": data["width"], "height": data["height"], "keyframes": views,
@@ -107,6 +107,7 @@ class TapeSession:
         self.progress: Any = None
         self.home_result: dict[str, Any] | None = None
         self.settle_strict = self.guard_external = True
+        self.settle_s = 1.5
         self._size = size
         self._stop_after = stop_after
         self._tape = _Tape(looks, self._axis_count if by_axis else lambda: len(self.pulses))
@@ -129,7 +130,7 @@ class TapeSession:
         w, h = self._size
         return Frame(np.full((h, w, 3), 128, np.uint8), t, t, len(self.pulses), "tape")
 
-    read = settled_frame = settled_or_new = _frame
+    read = settled_frame = settled_or_new = rested_frame = _frame
 
     def settle(self, seconds: float | None = None) -> None:
         self.clock.sleep(1.5 if seconds is None else seconds)

@@ -134,7 +134,8 @@ jobs:
           MACHINES: ${{ join(fromJSON(inputs.machines), ',') }}${{ inputs.older && ',older' || '' }}
         run: |
           code=0
-          python3 tools/compare_pulses.py --all pulses --expect "$MACHINES" | tee compared.txt || code=$?
+          # 1320 tests in December 2026. Fewer than 1250: a part of them no longer runs, on every machine alike
+          python3 tools/compare_pulses.py --all pulses --expect "$MACHINES" --at-least 1250 | tee compared.txt || code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           test "$code" = 0 || test "$code" = 2
       - name: A machine gave no result

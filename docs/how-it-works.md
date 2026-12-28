@@ -49,7 +49,8 @@ retried once after the camera was brought back):
 
 Useful options: `--max-seconds` (pause before a stage that would not fit),
 `--new-home` (the current view becomes home), `--redo-zoom` (repeat only the
-zoom stage). `image-guided-ptz set-home --data-dir D` changes the home view
+zoom stage), `--skip-zoom` (leave the zoom stage out: map and wide places are ready
+earlier, zoomed places stay blocked until `--redo-zoom`, exit code 5). `image-guided-ptz set-home --data-dir D` changes the home view
 later. Exit codes: 0 PASS, 2 FAIL, 3 paused, 4 not at the home view,
 5 zoom table incomplete.
 
@@ -122,9 +123,77 @@ How far the camera really turns compared with the motion model is learned per di
 from every longer move and kept in `drive_gain.json` in the setup folder.
 `drive_progress()` tells during the drive where the camera should be by calculation.
 `go_home(start=...)` uses the same drive and then one alignment on the home picture; if
-that is not within the return tolerance, the careful return follows. All other actions
+that is not within the return tolerance, the careful return follows. It rests nearly as exactly as the careful one,
+about half a degree on 400 px pictures (`residual_deg`). All other actions
 now look near the last known pose first and search the whole map only if that fails;
 `expect_pose(pan, tilt)` gives them that hint.
+
+### Following
+
+One call to `follow()` per analysed frame; it never blocks. What the caller knows makes it better:
+
+- `age_s`: how old the picture is by now (stream delay plus detection). Boxes from before the camera stood
+  still are then left out exactly.
+- `start=(pan, tilt, zoom)`: where the camera looks when following starts. Only if you are sure: following
+  sizes its pulses by the zoom and does not check it. After somebody else moved the camera call
+  `forget_pose()` instead.
+
+`FollowConfig(lead=True)` aims ahead of a target that moves steadily. It is off: targets that hop, as small animals
+mostly do, then have the wanted size less often (docs/decisions.md, "following moving targets").
+
+With an incomplete zoom table following zooms in only as far as was measured; `follow_started` then has `zoom_max`
+and `zoom_limited` (the reason).
+
+Events: `follow_started`, `target_given_up` (following is over and the camera now drives home: nothing seen for
+`lost_timeout_s`, but also after `stop_following()` or an error, see `reason`),
+`target_lost` (it is home, with the result of the way back) and `follow_ended`.
+
+### A focus of its own for a place
+
+`find_focus(place, rect)` drives to the place, moves the focus once from near to far and stores the position
+at which `rect` (fractions of the picture) is sharpest. Every later visit checks the view first, with the
+autofocus on, then sets that focus; `ev["focus"]` tells the sharpness before and after. The autofocus is
+switched back on before the camera drives anywhere else, and before `current_pose(measure=True)` looks at the
+scenery. `focus_held_or_owed` is true until the camera has confirmed that; do not learn from pictures meanwhile.
+A camera that accepts "autofocus on" three times in a row without ever reporting it is believed from then on: the
+event `autofocus_unconfirmed` (with `commands`) comes once. Requests that fail do not count. Listen with
+`cam.add_listener(fn, events=("autofocus_unconfirmed",))`.
+
+Some cameras focus again by themselves although the autofocus is off. So while a patrol stays at the place
+the sharpness of `rect` is watched; if it stays clearly lower for a while, the stored focus is set again, at
+most once in 15 minutes per place. If most visits of a day need that, the focus of this place is no longer
+set and the place shows a note.
+
+### Automatic map improvement
+
+A map is made in one season and one light. With `set_map_learning(True)` it adds further
+views by itself; the setup's own pictures always come first and are never changed. API and
+results: [map-learning.md](map-learning.md).
+
+1. **A look is considered** when the setup map knows the view clearly worse than usual, or
+   not at all. The setup map must confirm its position: one strong match, two different
+   views that agree, or one measured step from a picture it located in the last half hour;
+   and the calculated movement has to agree. The matching points must lie over at least half
+   of the picture's width, so that one large object that was moved cannot tell a wrong
+   direction. Never through a view that was itself learned.
+   Dark, washed-out, blurred and moving pictures are refused.
+2. **It waits.** One picture alone never changes the map.
+3. **A second look at least ten minutes later**, located without it and turned a little, must
+   show the same scene at the same position. The setup map has to locate both looks
+   itself, or one of them by a strong match. Only points that moved along with the scene are
+   kept: not an animal that has gone, not drops on the lens, not burnt-in text.
+4. **It answers only where the setup map is silent**, or says the same more exactly, and only
+   near the calculated position. One that contradicts a strong match of the setup map is
+   taken out again.
+
+Places and the home view get further reference pictures in the same way. Spots the camera
+reaches but cannot locate are listed (`map_areas()`): `gap`, or `not_locatable`, plain ground
+that stays marked. `fill_gaps()` closes gaps right beside the known part of the map; one
+further out needs a new setup.
+
+While the lens is held at the focus of a place, or the autofocus is not confirmed to be back, nothing is learned
+and `fill_gaps()` refuses; learned views are still used. What a drive from a learned view says about the camera's
+speed is not kept, because the view may be taken back.
 
 ## Safety
 
@@ -132,7 +201,9 @@ now look near the last known pose first and search the whole map only if that fa
   to reports. They are only sent to the configured host, even if the camera
   advertises other addresses.
 - Dangerous ONVIF operations (RelativeMove, AbsoluteMove, presets, home
-  position, focus/imaging) are not in the client; a test checks this.
+  position, focus/imaging) are not in the client; a test checks this. Focus
+  commands are in a separate client that is created only for a place with a
+  focus of its own.
 - Every session: stationarity check, start frame on disk, a journal of every
   pulse (written before it is sent) and a visual return to the start view at
   the end. `image-guided-ptz return-home` recovers after a crash.

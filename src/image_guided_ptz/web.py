@@ -26,9 +26,12 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
+
+import cv2
 
 from image_guided_ptz.api import Busy, PlaceController
+from image_guided_ptz.focus import valid_rect
 from image_guided_ptz.places import place_rect_on_overview, valid_slug
 from image_guided_ptz.safety import describe_exception, sanitize
 
@@ -131,6 +134,7 @@ class WebApp:
             "last_visit": self.ctl.last_visit,
             "last_patrol": {k: v for k, v in (self.ctl.last_patrol or {}).items() if k in ("reason", "visits", "id")},
             "pose": self.ctl.runner.last_pose,
+            "focus_at": self.ctl.runner.focus_at,
             "zoom_table": self.ctl.zoom_table(),
         }
 
@@ -233,6 +237,10 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                     self._json(200, app.places_payload())
                 elif path == "/api/status":
                     self._json(200, app.status_payload())
+                elif path == "/api/live.jpg":
+                    peaks = parse_qs(urlparse(self.path).query).get("peaking") == ["1"]
+                    ok, data = cv2.imencode(".jpg", ctl.live_picture(focus_peaking=peaks))
+                    self._send(200, data.tobytes(), "image/jpeg")
                 elif path == "/api/visits/latest.jpg":
                     lv = ctl.last_visit or {}
                     rel = lv.get("frame")
@@ -248,6 +256,8 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                     self._file(ctl.store.image_path(parts[3], wide=parts[4] == "wide.jpg"))
                 else:
                     self._json(404, {"error": "not found"})
+            except Busy as exc:
+                self._json(409, {"error": str(exc)})
             except Exception as exc:  # noqa: BLE001
                 self._json(500, {"error": describe_exception(exc)})
 
@@ -290,6 +300,21 @@ def make_handler(app: WebApp) -> type[BaseHTTPRequestHandler]:
                     if action == "goto":
                         job = app.submit("goto", f"drive to “{p.name}”", lambda: ctl.go_to(slug))
                         self._json(202, job.to_dict())
+                    elif action == "focus":
+                        rect = [float(x) for x in body.get("rect") or []]
+                        if len(rect) != 4:
+                            self._json(400, {"error": "rectangle needed"})
+                            return
+                        area = valid_rect(rect)
+                        job = app.submit("focus", f"find the focus of “{p.name}”", lambda: ctl.find_focus(slug, area))
+                        self._json(202, job.to_dict())
+                    elif action == "nudge-focus":
+                        step = 1 if float(body.get("direction") or 0) > 0 else -1
+                        job = app.submit("focus", f"adjust the focus of “{p.name}”", lambda: ctl.nudge_focus(slug, step))
+                        self._json(202, job.to_dict())
+                    elif action == "clear-focus":
+                        ctl.clear_focus(slug)
+                        self._json(200, {"ok": True})
                     elif action == "update":
                         sched = _schedule_args(body)
                         self._json(200, ctl.update_place(slug, interval_min=sched["interval_min"],
@@ -387,6 +412,10 @@ input.name{width:12rem}
 ul{list-style:none;padding:0;margin:0}li.pl{display:grid;grid-template-columns:96px 1fr;gap:.6rem;padding:.6rem 0;border-top:1px solid var(--line)}
 li.pl img{width:96px;border-radius:4px;display:block}li.pl b{display:block}.small{font-size:.82rem;color:var(--mut)}
 #frame{width:100%;border-radius:6px;display:none;margin-top:.5rem}
+#fbox{position:relative;touch-action:none;cursor:crosshair;border-radius:6px;overflow:hidden;background:#000;max-width:800px}
+#fbox img{display:block;width:100%;user-select:none;-webkit-user-drag:none}
+#frect{position:absolute;display:none;border:2px solid #6fbf8f;box-shadow:0 0 0 1px #000;pointer-events:none}
+#fcard button{min-height:2.4rem}#fcard input[type=checkbox]{width:auto}
 .ok{color:var(--acc)}.bad{color:var(--warn)}h2{font-size:1rem;margin:.2rem 0 .5rem}
 </style></head><body>
 <header><h1>Places and patrol</h1><span class="st idle" id="state" role="status" aria-live="polite">…</span></header>
@@ -407,6 +436,14 @@ li.pl img{width:96px;border-radius:4px;display:block}li.pl b{display:block}.smal
     <label>Stay <input id="dw" value="10" inputmode="decimal"> s</label></div>
    <div class="row"><button class="pri" id="create">Create place (camera drives there)</button><button id="cancel">Discard</button></div>
   </div>
+ </div>
+ <div class="card" id="fcard" style="margin-top:1rem;display:none">
+  <h2>Focus: <span id="fname"></span></h2>
+  <div id="fbox"><img id="fimg" alt="Picture of the place"><div id="frect"></div></div>
+  <p class="hint" id="fhint" role="status" aria-live="polite"></p>
+  <div class="row"><button class="pri" id="ffind">Find focus</button><button id="fminus">F−</button><button id="fplus">F+</button>
+   <label><input type="checkbox" id="fpeak"> Show sharp edges</label></div>
+  <div class="row"><button id="fauto">Use autofocus</button><button id="fclose">Close</button></div>
  </div>
  <div class="card" style="margin-top:1rem">
   <h2>Last visit</h2><div id="last" class="small">none yet</div><img id="frame" alt="Image of the last visit">
@@ -483,16 +520,34 @@ async function loadPlaces(){PLACES=await api('/api/places');render();
   <span class="small">Zoom ${p.zoom_note?p.zoom.toFixed(2):p.zoom.toFixed(1)}× · ${p.interval_s?('every '+Math.round(p.interval_s/60)+' min'):'on demand only'}${p.window?(' · '+p.window.join('–')):''} · last ${last} · hits ${c.hits||0}/${c.visits||0}</span>
   ${p.zoom_blocked?`<div class="small bad">Blocked: ${esc(p.zoom_blocked)}</div>`:''}
   ${p.zoom_note?`<div class="small bad">${esc(p.zoom_note)}</div>`:''}
-  <div class="row"><button data-go="${p.slug}"${p.zoom_blocked?' data-blocked="1"':''}>Go</button><button class="warn" data-del="${p.slug}" data-name="${esc(p.name)}">Delete</button></div></div></li>`}).join('')||'<li class="small">No places yet.</li>';
- setBusy(busy)}
-function setBusy(b){busy=b;document.querySelectorAll('button[data-go],#create,#here,#pstart,#home').forEach(x=>x.disabled=b||x.dataset.blocked==='1')}
+  ${p.focus?`<div class="small${p.focus_note?' bad':''}">${p.focus_note?'Focus control stopped: '+esc(p.focus_note):'Own focus'}</div>`:''}
+  <div class="row"><button data-go="${p.slug}"${p.zoom_blocked?' data-blocked="1"':''}>Go</button><button data-focus="${p.slug}"${p.zoom_blocked?' data-blocked="1"':''}>Focus</button><button class="warn" data-del="${p.slug}" data-name="${esc(p.name)}">Delete</button></div></div></li>`}).join('')||'<li class="small">No places yet.</li>';
+ setBusy(busy);focusView()}
+// ---- focus of a place: a rectangle on its picture, then the live picture for the fine tuning
+let FP=null,frect=null,fop=null,held=null;
+function focusPlace(){return PLACES.find(p=>p.slug===FP)}
+function focusView(){const p=focusPlace();$('#fcard').style.display=p?'block':'none';if(!p)return;
+ $('#fname').textContent=p.name;const live=held===FP&&p.focus;
+ $('#fhint').textContent=live?'The camera holds this focus and it is saved. Adjust it with F− and F+; every visit sets it.'
+  :p.focus?'This place has its own focus. Press Go to adjust it, or draw a new rectangle.'
+  :'Draw a small rectangle on what has to be sharp, for example the sign. The camera then drives there and tries its focus range (about a minute).';
+ $('#fminus').disabled=$('#fplus').disabled=busy||!live;$('#ffind').disabled=busy||!frect;$('#fauto').disabled=busy||!p.focus;
+ $('#fpeak').disabled=!live;const r=frect,b=$('#frect');b.style.display=r?'block':'none';
+ if(r){b.style.left=r[0]*100+'%';b.style.top=r[1]*100+'%';b.style.width=(r[2]-r[0])*100+'%';b.style.height=(r[3]-r[1])*100+'%'}
+ if(!live)focusImage(`/api/places/${p.slug}/reference.jpg?${encodeURIComponent(p.created_utc)}`)}
+function focusImage(src){const i=$('#fimg');if(i.dataset.src!==src){i.dataset.src=src;i.src=src}}
+function focusLive(){if(FP&&held===FP&&!busy)focusImage('/api/live.jpg?peaking='+($('#fpeak').checked?1:0)+'&t='+Date.now())}
+function focusOpen(slug){FP=slug;const p=focusPlace();frect=p&&p.focus?p.focus.rect.slice():null;focusView();$('#fcard').scrollIntoView({block:'nearest'})}
+function focusPt(ev){const b=$('#fbox').getBoundingClientRect();return [(ev.clientX-b.left)/b.width,(ev.clientY-b.top)/b.height].map(v=>Math.max(0,Math.min(1,v)))}
+function focusDraw(ev){if(!fop)return;const p=focusPt(ev);frect=[Math.min(p[0],fop[0]),Math.min(p[1],fop[1]),Math.max(p[0],fop[0]),Math.max(p[1],fop[1])];focusView()}
+function setBusy(b){busy=b;focusView();document.querySelectorAll('button[data-go],button[data-focus],#create,#here,#pstart,#home').forEach(x=>x.disabled=b||x.dataset.blocked==='1')}
 let lastJob=null;
 async function status(){try{const s=await api('/api/status');const st=s.status||{};const j=s.job;
  let t=s.busy?(j&&j.state==='running'?j.label:(st.state||'busy')):'ready';
  if(st.state==='waiting_at_home')t='Patrol: waiting at home'+(st.next_due_s!=null?` (next place in ${Math.round(st.next_due_s)} s)`:'');
  if(st.state==='visiting')t='Patrol: driving to '+st.place;if(st.state==='dwelling')t='Patrol: at '+st.place;
  if(!s.busy&&j&&j.state!=='done')t+=` · last action: ${j.state}${j.error?(' – '+j.error):''}`;
- const el=$('#state');el.textContent=t;el.className='st'+(s.busy?'':(j&&j.state==='failed'?' err':' idle'));setBusy(s.busy);
+ const el=$('#state');el.textContent=t;el.className='st'+(s.busy?'':(j&&j.state==='failed'?' err':' idle'));held=s.focus_at;setBusy(s.busy);focusLive();
  const zt=s.zoom_table||{},zw=$('#zoomwarn');if(zw){if(zt.complete===false){zw.style.display='block';
   zw.textContent='Zoom table incomplete'+(zt.valid_up_to>1.05?` (measured up to ${zt.valid_up_to.toFixed(1)}×)`:' (no zoom level measured)')
    +(zt.missing&&zt.missing.length?`, missing ${zt.missing.map(z=>z.toFixed(1)+'×').join(', ')}`:'')
@@ -519,7 +574,14 @@ window.addEventListener('load',async()=>{OV=await api('/api/overview');fit();loa
  $('#pstart').onclick=()=>act(()=>api('/api/patrol/start',{max_minutes:$('#pmin').value}));
  $('#pstop').onclick=()=>act(()=>api('/api/stop',{immediate:false}));$('#pnow').onclick=()=>act(()=>api('/api/stop',{immediate:true}));
  $('#home').onclick=()=>act(()=>api('/api/home',{}));
- $('#places').addEventListener('click',ev=>{const b=ev.target;if(b.dataset.go)act(()=>api(`/api/places/${b.dataset.go}/goto`,{}));
+ const fb=$('#fbox');fb.addEventListener('pointerdown',ev=>{if(ev.button>0)return;fop=focusPt(ev);try{fb.setPointerCapture(ev.pointerId)}catch(e){}ev.preventDefault()});
+ fb.addEventListener('pointermove',focusDraw);
+ for(const n of ['pointerup','pointercancel'])fb.addEventListener(n,()=>{fop=null;if(frect&&(frect[2]-frect[0]<.02||frect[3]-frect[1]<.02))frect=null;focusView()});
+ $('#ffind').onclick=()=>act(()=>api(`/api/places/${FP}/focus`,{rect:frect}));
+ $('#fplus').onclick=()=>act(()=>api(`/api/places/${FP}/nudge-focus`,{direction:1}));$('#fminus').onclick=()=>act(()=>api(`/api/places/${FP}/nudge-focus`,{direction:-1}));
+ $('#fauto').onclick=()=>act(async()=>{await api(`/api/places/${FP}/clear-focus`,{});frect=null;loadPlaces()});
+ $('#fclose').onclick=()=>{FP=null;focusView()};$('#fpeak').onchange=focusLive;
+ $('#places').addEventListener('click',ev=>{const b=ev.target;if(b.dataset.focus)focusOpen(b.dataset.focus);if(b.dataset.go)act(()=>api(`/api/places/${b.dataset.go}/goto`,{}));
   if(b.dataset.del&&confirm(`Delete place “${b.dataset.name}”?`))act(async()=>{await api(`/api/places/${b.dataset.del}/delete`,{});loadPlaces()})});
 });
 </script></body></html>

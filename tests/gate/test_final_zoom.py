@@ -22,7 +22,8 @@ def _session(looks):
         scale, turned = look if isinstance(look, tuple) else (look, 0.0)
         return SimpleNamespace(success=scale is not None, scale=scale, rotation_deg=turned)
 
-    return SimpleNamespace(settled_frame=lambda: SimpleNamespace(image=next(frames)), aligner=SimpleNamespace(align=align))
+    return SimpleNamespace(settle_s=1.0, settled_frame=lambda _wait: SimpleNamespace(image=next(frames)),
+                           aligner=SimpleNamespace(align=align))
 
 
 @pytest.mark.parametrize("looks, measured, disagrees, saved_frame", [

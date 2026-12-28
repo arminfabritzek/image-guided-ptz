@@ -107,6 +107,9 @@ class Place:
     created_utc: str = ""
     source: str = ""
     requested: dict[str, Any] = field(default_factory=dict)
+    focus: dict[str, Any] | None = None  # fixed focus (image_guided_ptz.focus.PlaceFocus); None: autofocus
+    # its position was read with this learned view (image_guided_ptz.learning), not with the setup map
+    learned_view: str | None = None
 
     @property
     def zoomed(self) -> bool:
@@ -176,7 +179,7 @@ class PlaceStore:
         for p in places:
             if p.slug == slug:
                 for k, v in changes.items():
-                    if k not in ("dwell_s", "interval_s", "window", "name"):
+                    if k not in ("dwell_s", "interval_s", "window", "name", "focus"):
                         raise ValueError(f"cannot change {k}")
                     setattr(p, k, v)
                 self.save(places)
@@ -260,6 +263,21 @@ def zoom_for_extent(width_deg: float, height_deg: float, focal_wide_px: float, w
     return float(min(max(min(zw, zh), 1.0), zoom_max))
 
 
+# a cut below this share is not worth a warning: a created place may be that much wider anyway
+ZOOM_CUT_WARN = 1.05
+
+
+def _zoom_for_rect(width_deg: float, height_deg: float, m: KeyframeMap, zoom_max: float) -> tuple[float, dict[str, Any]]:
+    """``zoom_for_extent`` and a warning if the rectangle asked for more than ``zoom_max``."""
+    wanted = zoom_for_extent(width_deg, height_deg, m.focal_wide_px, m.width, m.height, math.inf)
+    z = min(wanted, float(zoom_max))
+    if wanted <= z * ZOOM_CUT_WARN:
+        return z, {}
+    return z, {"cut_from": wanted, "warnings": [
+        f"The rectangle needs {wanted:.1f}× zoom, the camera was measured up to {z:.1f}×: the place is saved "
+        f"at {z:.1f}× and shows more than what was drawn"]}
+
+
 @dataclass
 class PlaceTarget:
     """Where a new place should be: a pose, a zoom, and a reference image with an
@@ -277,6 +295,7 @@ class PlaceTarget:
     extent_deg: tuple[float, float] | None = None
     warnings: list[str] = field(default_factory=list)
     source: str = ""
+    cut_from: float | None = None  # the zoom a rectangle needed, if it was cut to the largest usable one
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -313,9 +332,9 @@ def rect_on_image(rect: tuple[float, float, float, float], image_pose: tuple[flo
     pan, tilt = geo.pixel_to_pose(u, v, image_pose, f, W, H)
     wd = math.degrees(math.atan((x1 * W - u) / f) - math.atan((x0 * W - u) / f))
     hd = math.degrees(math.atan((y1 * H - v) / f) - math.atan((y0 * H - v) / f))
-    z = zoom if zoom is not None else zoom_for_extent(wd, hd, m.focal_wide_px, W, H, zoom_max)
+    z, cut = (zoom, {}) if zoom is not None else _zoom_for_rect(wd, hd, m, zoom_max)
     t = PlaceTarget(pan, tilt, z, "image", ref_image=image_path, ref_zoom=image_zoom, anchor=((x0 + x1) / 2, (y0 + y1) / 2),
-                    extent_deg=(wd, hd), source="rectangle on image")
+                    extent_deg=(wd, hd), source="rectangle on image", **cut)
     _warn_misplaced(t, m)
     return t
 
@@ -481,10 +500,10 @@ def rect_on_overview(rect_px: tuple[float, float, float, float], geom: OverviewG
     u, v = px
     wd = (x1 - x0) / geom.px_per_deg * math.cos(math.radians(tilt))
     hd = (y1 - y0) / geom.px_per_deg
-    z = zoom if zoom is not None else zoom_for_extent(wd, hd, m.focal_wide_px, m.width, m.height, zoom_max)
+    z, cut = (zoom, {}) if zoom is not None else _zoom_for_rect(wd, hd, m, zoom_max)
     t = PlaceTarget(pan, tilt, z, "keyframe", ref_keyframe=kid, ref_zoom=kf.zoom,
                     anchor=(min(max(u / m.width, 0.0), 1.0), min(max(v / m.height, 0.0), 1.0)),
-                    extent_deg=(wd, hd), source="rectangle on the overview")
+                    extent_deg=(wd, hd), source="rectangle on the overview", **cut)
     _warn_misplaced(t, m)
     return t
 

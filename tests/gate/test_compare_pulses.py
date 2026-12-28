@@ -64,3 +64,13 @@ def test_a_whole_folder_is_compared_per_model_and_a_missing_file_is_no_proof(tmp
     assert "camera-mac, motor-mac" in capsys.readouterr().out
     write("motor-b.gw0", {**RUN, "outcome": "failed"})
     assert tool.compare_all(str(tmp_path)) == 1
+
+
+def test_two_machines_that_ran_almost_nothing_prove_nothing(tmp_path, capsys):
+    shared = {**RUN, "test": "tests::a_map (shared)", "outcome": "built"}
+    for name in ("camera-a", "camera-b", "motor-a", "motor-b"):
+        (tmp_path / name).write_text("".join(json.dumps(r) + "\n" for r in (RUN, {**RUN, "test": "y"}, shared)), encoding="utf-8")
+    assert tool.compare_all(str(tmp_path), ["a", "b"], 2) == 0
+    capsys.readouterr()
+    assert tool.compare_all(str(tmp_path), ["a", "b"], 3) == 1
+    assert "motor-b: only 2 tests" in capsys.readouterr().out

@@ -5,7 +5,7 @@
 One pytest process per seed and end-stop model, with PTZ_TEST_SEED and PTZ_SIM_END_STOP set, at
 low priority. One line per failing (test, seed, model); ends with 1 if there is one. Without a
 test: tests/gate, and then the commands to the camera are compared too: two seeds with the same
-ones in every test prove nothing and count as a failure. Seed 0 is what every push runs."""
+ones in every test prove nothing and count as a failure. Seed 0 is what every pull request runs."""
 
 from __future__ import annotations
 

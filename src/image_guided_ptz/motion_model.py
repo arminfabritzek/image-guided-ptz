@@ -136,6 +136,24 @@ class MotionModel:
         return {"complete": bool(zt.get("complete", True)), "valid_up_to": zt.get("valid_up_to"),
                 "missing": list(zt.get("missing") or []), "reason": zt.get("reason")}
 
+    def take_measured_zoom(self) -> None:
+        """Set the usable zoom to what the zoom tables were measured for.
+
+        The zoom range comes from one drive to the tele stop, picture against picture. If a
+        pair does not match, that drive ends early and gives a lower bound only: a real
+        camera kept 1.8x there, while its levels were then measured up to 3.7x. Those levels
+        are zooms the camera was seen at, so they count; nothing beyond them does. The zoom
+        rates stay: every zoom move is measured in the picture and corrected by it.
+
+        An incomplete table (also one left out with ``--skip-zoom``) is the limit itself:
+        without any level only the widest zoom is left, not a default of 10x."""
+        st = self.zoom_table_status()
+        measured = st["valid_up_to"]
+        if not st["complete"]:
+            self.zoom.zoom_max = max(1.0, float(measured or 1.0))
+        elif measured is not None and float(measured) > self.zoom.zoom_max:
+            self.zoom.zoom_max = float(measured)
+
     def zoom_blocked_reason(self, zoom: float) -> str | None:
         """None if pan/tilt at ``zoom`` are covered by measured zoom tables; else the
         reason why a place at that zoom must not be driven (the incomplete table is never
@@ -237,7 +255,7 @@ class MotionModel:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> MotionModel:
-        return cls(
+        model = cls(
             axes={k: AxisFit(**v) for k, v in d["axes"].items()},
             focal_wide_px=float(d["focal_wide_px"]),
             width=int(d["width"]),
@@ -251,6 +269,8 @@ class MotionModel:
             speed_scale_axis={k: [list(map(float, r)) for r in v] for k, v in (d.get("speed_scale_axis") or {}).items()},
             intercept_axis={k: [list(map(float, r)) for r in v] for k, v in (d.get("intercept_axis") or {}).items()},
         )
+        model.take_measured_zoom()  # files of earlier setups hold the lower value
+        return model
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

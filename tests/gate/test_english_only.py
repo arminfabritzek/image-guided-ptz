@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GERMAN = re.compile(
     r"[äöüÄÖÜß„]|\b(?:nicht|keine?|oder|und|der|die|das|wird|wurde|bitte|beendet|Kamera|Karte|Orte?|Bild|Stufen?|"
-    r"Rundgang|Fehler|Warnung|WARNUNG|Ergebnis|Hinweise?|Abschnitt|gemessen|gesperrt|unbekannt|Übersicht)\b")
+    r"Rundgang|Fehler|Warnung|WARNUNG|Ergebnis|Hinweise?|Abschnitt|gemessen|gesperrt|unbekannt|Übersicht|Treffer|TREFFER|daneben)\b")
 ALLOWED = {"ä", "ö", "ü", "ß", "Ä", "Ö", "Ü",  # place names become file names
            'File-safe id of a place name ("Tür Süd" -> "tuer-sued").'}
 

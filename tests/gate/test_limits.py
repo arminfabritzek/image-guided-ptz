@@ -15,11 +15,11 @@ import numpy as np
 import pytest
 
 import image_guided_ptz
-from image_guided_ptz import control, limits
+from image_guided_ptz import control, focus, learning, limits, mapping
 from image_guided_ptz.control import AlignConfig, within_return_tolerance
 from image_guided_ptz.mapping import LocalizationResult
 from image_guided_ptz.session import Session
-from image_guided_ptz.stages import calibrate, fast, goto, map_extend, places, setup, zoomcheck
+from image_guided_ptz.stages import calibrate, fast, gaps, goto, map_extend, places, setup, setup_drive, zoomcheck
 from image_guided_ptz.stages import range as rng
 
 from test_mapping import _sim_rig
@@ -29,27 +29,70 @@ ROWS = [
     ("align.centred", "under", True, "cfg.deadband_px"),
     ("align.known_scale", "under", True, "KNOWN_SCALE_TOL_LN"),
     ("align.progress", "under", False, "best_err * 0.9"),
+    ("align.second_look", "under", True, "SECOND_LOOK_MAX_OFF * image.shape[1]"),
+    ("align.second_look_zoom", "under", True, "SECOND_LOOK_MAX_LN"),
+    ("align.second_picture", "over", True, "cfg.stall_fraction * predicted"),
     ("align.shortest_pulse", "over", False, "2.0 * need_px"),
     ("align.stall_at_once", "over", True, "2.0 * step_quantum"),
     ("align.stall_expected", "over", True, "max(6.0, 0.75 * step_quantum)"),
     ("align.stall_moved", "under", False, "cfg.stall_fraction * predicted"),
     ("align.stall_twice", "count", True, "2"),
+    ("align.sure", "count", True, "SURE_MATCH_INLIERS"),
     ("align.zoom", "under", True, "cfg.zoom_tolerance"),
     ("align.zoom_tries", "count", True, "5"),
     ("calibration.end_stop", "under", False, "limit * expected"),
     ("calibration.end_stop_expected", "over", True, "20"),
     ("calibration.focal_shift", "over", False, "0.12 * width"),
+    ("drive.check_expected", "under", False, "STALL_MIN_PREDICTED_PX"),
+    ("drive.check_moved", "under", False, "enough"),
     ("drive.end_stop", "under", False, "stall_fraction * predicted_px"),
-    ("drive.end_stop_expected", "over", True, "20"),
+    ("drive.end_stop_expected", "over", True, "STALL_MIN_PREDICTED_PX"),
+    ("drive.second_look", "over", True, "stall_px"),
     ("drive.shortest_pulse", "under", False, "0.6 * fit.angle(min_ms)"),
     ("fast.arrived", "under", True, "cfg.tolerance_deg"),
     ("fast.gain", "over", True, "GAIN_LIMITS[0]"),
     ("fast.gain", "under", True, "GAIN_LIMITS[1]"),
     ("fast.good_enough", "under", True, "min(cfg.good_enough_deg, cfg.tolerance_deg)"),
+    ("focus.found_again", "under", False, "GUARD_LOW * max(values)"),
+    ("focus.give_up", "over", False, "GIVE_UP_SHARE * len(visits)"),
+    ("focus.helped", "over", True, "GUARD_HELPED * value"),
+    ("focus.peak", "under", False, "MIN_PEAK * float(np.median(values))"),
+    ("focus.still_sharp", "over", True, "GUARD_LOW * self.reference"),
+    ("gap.located", "count", True, "LOCATED_INLIERS"),
+    ("gap.map_agrees", "under", True, "CHAIN_SLACK_DEG"),
+    ("gap.step", "over", False, "CHAIN_SLACK_DEG"),
     ("home.residual", "under", True, "tolerance['pan']"),
     ("home.residual", "under", True, "tolerance['tilt']"),
+    ("learn.blur", "over", False, "MAX_BLUR"),
+    ("learn.confirm_agrees", "over", False, "CONFIRM_AGREE_DEG"),
+    ("learn.confirm_points", "count", True, "MIN_FEATURES"),
+    ("learn.contradiction", "over", False, "CONTRADICTION_DEG"),
+    ("learn.dark", "under", False, "MIN_BRIGHTNESS"),
+    ("learn.expected", "over", False, "slack_deg"),
+    ("learn.gain", "under", False, "MIN_GAIN * best"),
+    ("learn.reference", "count", True, "SUPPORT_MIN_INLIERS"),
+    ("learn.reference_again", "count", True, "CONFIRM_MIN_INLIERS"),
+    ("learn.reference_agrees", "over", False, "REF_AGREE_SHARE"),
+    ("learn.reference_gain", "under", False, "MIN_GAIN * n"),
+    ("learn.reference_strong", "count", True, "STRONG_INLIERS"),
+    ("learn.reject", "under", True, "REJECT_DEG"),
+    ("learn.reject_at_once", "over", False, "REJECT_AT_ONCE_DEG"),
+    ("learn.reject_strong", "count", True, "STRONG_INLIERS"),
+    ("learn.same_view", "under", False, "SAME_SHARE * textured.sum()"),
+    ("learn.spread", "under", False, "SPREAD_MIN"),
+    ("learn.still", "over", False, "STILL_MAX_PX"),
+    ("learn.still_zoom", "over", False, "0.01"),
+    ("learn.strong", "count", True, "s.enough"),
+    ("learn.support_sum", "count", True, "SUPPORT_MIN_SUM"),
+    ("learn.washed_out", "over", False, "MAX_BRIGHTNESS"),
+    ("learned.agrees", "under", True, "LEARNED_AGREE_DEG"),
+    ("learned.contradiction", "over", False, "LEARNED_AGREE_DEG"),
+    ("localize.first_views", "count", True, "PRESELECT_ENOUGH"),
     ("localize.frames_agree", "under", True, "agree_deg"),
     ("localize.strong", "count", True, "NEAR_STRONG_INLIERS"),
+    ("localize.without_learned", "count", True, "LEARNED_NOT_NEEDED"),
+    ("map.break", "over", False, "BREAK_DEG"),
+    ("map.cause", "under", True, "CAUSE_SHARE * other.cost"),
     ("map.drift", "over", False, "drift_warn_deg"),
     ("map.pair_inliers", "count", True, "MIN_EDGE_INLIERS"),
     ("map.pair_pose", "over", False, "EDGE_CONSISTENCY_DEG"),
@@ -62,6 +105,7 @@ ROWS = [
     ("place.step_wide", "under", False, "2.0"),
     ("place.step_wide_way", "over", True, "-ZOOM_WRONG_WAY_LN"),
     ("place.unmeasured", "over", False, "CREATE_MAX_UNMEASURED_LN"),
+    ("place.zoom_is_off", "over", False, "ALIGNED_MAX_LN_SCALE"),
     ("place.zoom_reached", "over", True, "-under"),
     ("place.zoom_reached", "under", True, "over"),
     ("range.back_end_stop", "under", False, "0.4 * row['predicted_deg']"),
@@ -71,8 +115,10 @@ ROWS = [
     ("range.looks_agree", "under", True, "WRAP_AGREE_DEG"),
     ("range.past_first", "over", True, "WRAP_BEYOND_DEG"),
     ("range.step_points", "count", True, "MIN_STEP_INLIERS"),
+    ("range.stop_check", "over", True, "stall_fraction * row['predicted_deg']"),
     ("range.travel", "over", False, "WRAP_TRAVEL_DEG"),
     ("range.weak_step", "under", True, "WEAK_STEP_MAX_OFF * predicted"),
+    ("setup.move_seen", "over", False, "MOVED_PX"),
     ("setup.start_density", "under", False, "START_MIN_DENSITY_RATIO * ref"),
     ("setup.start_inliers", "under", False, "START_MIN_INLIERS"),
     ("setup.start_near_wall", "over", False, "START_MAX_NONROT"),
@@ -86,14 +132,19 @@ ROWS = [
     ("visit.in_frame", "under", True, "IN_FRAME_FRAC * w"),
     ("visit.start_agrees", "under", True, "START_AGREES_DEG"),
     ("visit.zoom", "under", True, "ALIGNED_MAX_LN_SCALE"),
+    ("zoom.start_centred", "under", True, "ZOOM_AXIS_OFF_MAX * wide.image.shape[1]"),
     ("zoom_level.bunched", "under", False, "ZOOM_LEVEL_MIN_GAP_LN"),
+    ("zoom_level.cut_short", "under", False, "(1.0 - CUT_SHORT_FRACTION) * longest"),
     ("zoom_level.distinct", "over", True, "ZOOM_LEVEL_MIN_GAP_LN"),
     ("zoom_level.engaged", "over", False, "STILL_PX"),
     ("zoom_level.enough", "count", True, "ZOOM_FINE_MIN_DISTINCT"),
     ("zoom_level.in_slack", "under", False, "STILL_FRACTION * crow['deg']"),
     ("zoom_level.in_slack", "under", False, "STILL_FRACTION * shorts[1]['deg']"),
+    ("zoom_level.jump", "over", False, "math.log(ZOOM_JUMP_FACTOR)"),
+    ("zoom_level.jump_gap", "under", True, "ZOOM_JUMP_MIN_GAP_LN"),
     ("zoom_level.long_agree", "over", False, "LONG_AGREE_FRACTION"),
     ("zoom_level.long_pulse", "over", False, "LONG_MAX_FOV_FRACTION * fov"),
+    ("zoom_level.no_jump", "under", True, "ZOOM_JUMP_SAME_LN"),
     ("zoom_level.repeat_moved", "under", False, "STILL_FRACTION * ref"),
     ("zoom_level.repeat_still", "under", False, "STILL_PX"),
     ("zoom_level.short_agree", "over", False, "med / STILL_FRACTION"),
@@ -104,7 +155,7 @@ ROWS = [
 ]
 
 VALUES = {
-    (control, "KNOWN_SCALE_TOL_LN"): 0.25,
+    (control, "KNOWN_SCALE_TOL_LN"): 0.25, (control, "STALL_MIN_PREDICTED_PX"): 20.0,
     (rng, "WRAP_MIN_INLIERS"): 25, (rng, "WRAP_SCALE_TOL"): 0.08, (rng, "WRAP_BEYOND_DEG"): 10.0,
     (rng, "MIN_STEP_INLIERS"): 25, (rng, "WEAK_STEP_MAX_OFF"): 0.5,
     (rng, "WRAP_AGREE_DEG"): 2.0, (rng, "WRAP_TRAVEL_DEG"): pytest.approx(388.8),
@@ -114,13 +165,29 @@ VALUES = {
     (goto, "NEAR_STRONG_INLIERS"): 100, (goto, "LOC_AGREE_DEG"): 2.0,
     (map_extend, "MIN_EDGE_INLIERS"): 25, (map_extend, "EDGE_CONSISTENCY_DEG"): 3.0,
     (setup, "START_MIN_INLIERS"): 50, (setup, "START_MIN_DENSITY_RATIO"): 0.6, (setup, "START_MAX_NONROT"): 0.10,
-    (setup, "ZOOM_SPOT_MIN_HOME_FOV"): 0.75, (setup, "ZOOM_PROBE_MAX_SHIFT_PX"): 0.15,
+    (setup, "ZOOM_SPOT_MIN_HOME_FOV"): 0.75, (setup, "ZOOM_SPOT_MOVED_HOME_FOV"): 0.80,
+    (setup, "ZOOM_SPOT_MAX_MOVE_FOV"): 0.15, (setup, "ZOOM_PROBE_MAX_SHIFT_PX"): 0.15,
     (setup, "ZOOM_PROBE_MIN_RESPONSE"): 0.8,
     (zoomcheck, "ZOOM_LEVEL_MIN_GAP_LN"): 0.02, (zoomcheck, "ZOOM_FINE_MIN_DISTINCT"): 3,
     (zoomcheck, "TAKEUP_MOVED_PX"): 3.0, (zoomcheck, "STILL_PX"): 1.5, (zoomcheck, "STILL_FRACTION"): 0.5,
-    (zoomcheck, "SMALL_MOVE_FRACTION"): 0.25, (zoomcheck, "LONG_AGREE_FRACTION"): 0.35,
+    (zoomcheck, "SMALL_MOVE_FRACTION"): 0.25, (zoomcheck, "CUT_SHORT_FRACTION"): 0.2, (zoomcheck, "LONG_AGREE_FRACTION"): 0.35,
     (zoomcheck, "LONG_MAX_FOV_FRACTION"): 0.4,
     (fast, "GAIN_LIMITS"): (0.7, 1.3),
+    (control, "SURE_MATCH_INLIERS"): 25, (control, "SECOND_LOOK_MAX_OFF"): 0.03, (control, "SECOND_LOOK_MAX_LN"): 0.10,
+    (control, "STALL_MIN_MOVED_PX"): 10.0, (control, "ZOOM_AXIS_OFF_MAX"): 0.05,
+    (mapping, "PRESELECT_ENOUGH"): 100, (mapping, "LEARNED_NOT_NEEDED"): 100,
+    (mapping, "BREAK_DEG"): 5.0, (mapping, "CAUSE_SHARE"): 0.6, (mapping, "LENS_OFF_MIN"): 0.1, (mapping, "JUDGED_MIN_INLIERS"): 25,
+    (mapping, "ELEVATION_OFF_MIN_DEG"): 1.5,
+    (mapping, "JUDGED_NONROT_DEG"): 0.6, (mapping, "AGREES_DEG"): 3.0, (setup_drive, "MOVED_PX"): 3.0,
+    (zoomcheck, "ZOOM_JUMP_FACTOR"): 1.35, (zoomcheck, "ZOOM_JUMP_MIN_GAP_LN"): 0.15, (zoomcheck, "ZOOM_JUMP_SAME_LN"): 0.15,
+    (gaps, "LOCATED_INLIERS"): 100, (gaps, "CHAIN_SLACK_DEG"): 5.0,
+    (focus, "MIN_PEAK"): 1.3, (focus, "GUARD_LOW"): 0.6, (focus, "GUARD_HELPED"): 1.2, (focus, "GIVE_UP_SHARE"): 0.5,
+    (learning, "MIN_BRIGHTNESS"): 45.0, (learning, "MAX_BRIGHTNESS"): 225.0, (learning, "MAX_BLUR"): 0.42,
+    (learning, "STILL_MAX_PX"): 2.0, (learning, "MIN_FEATURES"): 60, (learning, "MIN_GAIN"): 1.5,
+    (learning, "STRONG_INLIERS"): 100, (learning, "SUPPORT_MIN_INLIERS"): 15, (learning, "SUPPORT_MIN_SUM"): 40,
+    (learning, "CONFIRM_MIN_INLIERS"): 40, (learning, "CONFIRM_AGREE_DEG"): 3.0, (learning, "CONTRADICTION_DEG"): 3.0,
+    (learning, "LEARNED_AGREE_DEG"): 3.0, (learning, "REJECT_DEG"): 5.0, (learning, "REJECT_AT_ONCE_DEG"): 8.0,
+    (learning, "SAME_SHARE"): 0.5, (learning, "SPREAD_MIN"): 0.5, (learning, "REF_AGREE_SHARE"): 0.02,
 }
 
 
@@ -182,7 +249,7 @@ def test_way_home(dx, dy, ok):
 ])
 def test_result_of_a_visit(dx, scale, in_frame, hit):
     match = SimpleNamespace(success=True, pixel_dx=dx, pixel_dy=0.0, scale=scale, quality=0.9, inliers=50)
-    res = places.final_check(SimpleNamespace(align=lambda *_: match), None, np.zeros((224, 400, 3), np.uint8), 400.0)
+    res = places.final_check(SimpleNamespace(align=lambda *_, **_k: match), None, np.zeros((224, 400, 3), np.uint8), 400.0)
     assert (res["in_frame"], res["hit"]) == (in_frame, hit)
 
 

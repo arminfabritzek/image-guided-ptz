@@ -22,7 +22,9 @@ import numpy as np
 from image_guided_ptz import geometry as geo
 from image_guided_ptz.clock import Clock, VirtualClock
 from image_guided_ptz.drivers.base import (
+    FOCUS_MAX_STEPS,
     Capabilities,
+    FocusInfo,
     PulseRecord,
     UnsupportedOperation,
     validate_pulse,
@@ -164,6 +166,20 @@ class SimParams:
     # 3.8x (four take-up pulses unmatched, no pan row); the real cause (focus, haze,
     # motion in the view) is not known.
     zoom_blind_region: tuple[float, float, float, float] | None = None
+    # focus (None: always sharp, no focus commands, as in every test before). The lens
+    # stands at 0 (one end) .. 1; the scenery is sharp at ``focus_scenery``, a near object
+    # (lon, lat, radius deg, lens position) at its own. Off by dx, a part is blurred by
+    # ``focus_blur_px`` x zoom x |dx| (a longer focal length has less depth of field).
+    # The autofocus always goes for the scenery behind the object, as reported from a real
+    # camera. All numbers are simulator choices, not measured.
+    focus: str | None = None  # "steps" | "absolute"
+    focus_scenery: float = 0.8
+    focus_near_object: tuple[float, float, float, float] | None = None
+    focus_blur_px: float = 7.5
+    focus_travel_s: float = 6.0  # from end to end
+    # a camera whose autofocus cannot be switched off: this long after the last focus
+    # command it focuses again by itself (None: it can be switched off)
+    focus_autofocus_returns_s: float | None = None
 
     @property
     def focal_wide(self) -> float:
@@ -212,6 +228,27 @@ def make_panorama(
     return img
 
 
+def snow_panorama(panorama: np.ndarray, strength: float, *, seed: int = 11) -> np.ndarray:
+    """The same scene in another condition, for tests of maps across conditions: brighter
+    and lower in contrast, and a ``strength`` share of the area covered by smooth white
+    patches ("snow lying on things"), so texture is replaced, not only re-lit. Patches
+    grow with ``strength`` (a larger strength covers everything a smaller one covers).
+    A pure brightness/contrast change is not enough: features survive it."""
+    if strength <= 0:
+        return panorama.copy()
+    rng = np.random.default_rng(seed)
+    h, w = panorama.shape[:2]
+    small = rng.random((max(2, h // 24), max(2, w // 24))).astype(np.float32)
+    field = cv2.GaussianBlur(cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC), (0, 0), 3)
+    mask = (field >= np.quantile(field, 1.0 - min(1.0, strength))).astype(np.float32)
+    mask = cv2.GaussianBlur(mask, (0, 0), 1.5)[..., None]
+    img = panorama.astype(np.float32)
+    mean = float(img.mean())
+    img = mean + (img - mean) * (1.0 - 0.6 * strength) + 70.0 * strength
+    white = 225.0 + rng.normal(0, 6, size=panorama.shape).astype(np.float32)
+    return np.clip(img * (1.0 - mask) + white * mask, 0, 255).astype(np.uint8)
+
+
 class SimWorld:
     """Panorama + renderer for arbitrary pan/tilt/focal."""
 
@@ -255,7 +292,23 @@ class SimWorld:
         so = self.params.swinging_object
         return 0.0 if so is None else so[3] * math.sin(2 * math.pi * t / so[4])
 
-    def render(self, pan: float, tilt: float, zoom: float, *, noise: bool = True, t: float = 0.0) -> np.ndarray:
+    def _defocus(self, img: np.ndarray, lon: np.ndarray, lat: np.ndarray, zoom: float, lens: float) -> np.ndarray:
+        p = self.params
+
+        def blurred(sharp_at: float) -> np.ndarray:
+            sigma = p.focus_blur_px * zoom * abs(lens - sharp_at) * p.width / 800.0
+            return cv2.GaussianBlur(img, (0, 0), sigma) if sigma > 0.2 else img
+
+        out = blurred(p.focus_scenery)
+        near = p.focus_near_object
+        if near is not None:
+            mask = (lon - near[0]) ** 2 + (lat - near[1]) ** 2 <= near[2] ** 2
+            if mask.any():
+                out = np.where(mask[..., None], blurred(near[3]), out)
+        return out
+
+    def render(self, pan: float, tilt: float, zoom: float, *, noise: bool = True, t: float = 0.0,
+               lens: float | None = None) -> np.ndarray:
         f = self.params.focal_wide * zoom
         rays = np.stack([self._uu / f, self._vv / f, np.ones_like(self._uu)], axis=-1)
         rays /= np.linalg.norm(rays, axis=-1, keepdims=True)
@@ -280,6 +333,8 @@ class SimWorld:
             mask = (lon - zb[0]) ** 2 + (lat - zb[1]) ** 2 <= zb[2] ** 2
             if mask.any():
                 img[mask] = cv2.GaussianBlur(img, (0, 0), 12.0)[mask]
+        if lens is not None and self.params.focus:
+            img = self._defocus(img, lon, lat, zoom, lens)
         sh = self.params.shimmer_region
         if sh is not None and noise:
             mask = (lon - sh[0]) ** 2 + (lat - sh[1]) ** 2 <= sh[2] ** 2
@@ -391,6 +446,29 @@ class SimCamera:
         self.pulse_log: list[dict] = []
         # real-time use: driver and frame reader may run in different threads
         self.lock = threading.RLock()
+        self.lens = params.focus_scenery
+        self.autofocus = True
+        self.focus_commands = 0
+        self._lens_t = self._focus_touched = self.clock.now()
+
+    def lens_now(self) -> float:
+        """Lens position after what the autofocus did since the last look."""
+        now, p = self.clock.now(), self.params
+        since = self._lens_t
+        self._lens_t = now
+        back = p.focus_autofocus_returns_s
+        if not self.autofocus:
+            if back is None or now - self._focus_touched < back:
+                return self.lens
+            since = max(since, self._focus_touched + back)
+        way = 2.0 * (now - since) / p.focus_travel_s
+        self.lens += max(-way, min(way, p.focus_scenery - self.lens))
+        return self.lens
+
+    def move_lens(self, delta: float) -> None:
+        self.lens = max(0.0, min(1.0, self.lens_now() + delta))
+        self._focus_touched = self.clock.now()
+        self.focus_commands += 1
 
     # pose of the *camera body* (after backlash)
     def true_pose(self) -> tuple[float, float, float]:
@@ -606,6 +684,36 @@ class SimulatedDriver:
         rng = self.camera._rng
         return pan + float(rng.normal(0, n)), tilt + float(rng.normal(0, n)), zoom
 
+    def focus_info(self) -> FocusInfo | None:
+        kind = self.camera.params.focus
+        return FocusInfo(kind) if kind else None
+
+    def focus_step(self, steps: float) -> None:
+        steps = max(-FOCUS_MAX_STEPS, min(FOCUS_MAX_STEPS, float(steps)))
+        p = self.camera.params
+        seconds = abs(steps) * 0.2
+        self.clock.sleep(p.rtt_s + seconds)
+        # like the motors: the time a move lasts is not exact
+        real = max(0.0, seconds + float(self.camera._rng.normal(0, p.duration_jitter_s)))
+        self.camera.move_lens(math.copysign(real / p.focus_travel_s, steps))
+        self.clock.sleep(p.rtt_s)
+
+    def focus_to(self, position: float) -> bool:
+        if self.camera.params.focus != "absolute":
+            raise UnsupportedOperation("simulated camera without absolute focus")
+        delta = max(0.0, min(1.0, float(position))) - self.camera.lens_now()
+        self.camera.move_lens(delta)
+        self.clock.sleep(self.camera.params.rtt_s + abs(delta) * self.camera.params.focus_travel_s)
+        return True
+
+    def set_autofocus(self, on: bool) -> bool:
+        cam = self.camera
+        cam.lens_now()
+        cam.autofocus = on
+        cam._focus_touched = self.clock.now()
+        self.clock.sleep(cam.params.rtt_s)
+        return on or cam.params.focus_autofocus_returns_s is None
+
     def goto_position(self, pan: float, tilt: float, zoom: float | None = None) -> None:
         p = self.camera.params
         if not p.position_feedback:
@@ -652,7 +760,8 @@ class SimulatedFrameSource:
         t_img = t_received - p.latency_s
         pan, tilt, zoom = self.camera.pose_at(t_img)
         self._seq += 1
-        img = self.camera.world.render(pan, tilt, zoom, t=t_img)
+        lens = self.camera.lens_now() if p.focus else None
+        img = self.camera.world.render(pan, tilt, zoom, t=t_img, lens=lens)
         if p.blur_tail_s > 0:
             since = self.camera.still_since(t_img)
             if since is not None:

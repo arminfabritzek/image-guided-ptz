@@ -1,5 +1,134 @@
 # Changelog
 
+## 0.4.0 (December 2026)
+
+Everything marked with (*) changes how a camera moves and is **not tested one by one on a real camera**, only on
+the simulator. On one real camera, following with the map, places, patrol and Stop passed on 27 December 2026 with an
+earlier state, and the zoom measurement of the setup, zoomed places, Stop and the way home on 28 December with the
+code of this version. A complete new setup has not run there. The two larger additions are off until you use them: maps that improve themselves, and a focus of its own for a place.
+
+Added: maps that improve themselves (off by default)
+- **The gain is small, and it does not bridge the step from autumn to snow.** With recorded pictures of one
+  outdoor scene an autumn map found about 2 more of 100 pictures after learning, and hardly any more in fresh snow. After
+  a real change of season make a new setup. Learning is off until you switch it on.
+- (*) With `set_map_learning(True)` the map adds further views by itself (another light or weather) from
+  ordinary drives and visits, and places and the home view get further reference pictures. Two looks at least
+  ten minutes apart must agree; the pictures of the setup are never changed. Checked with recorded pictures of
+  real cameras and on the simulator. See docs/map-learning.md.
+- `map_learning()`, `undo_learned(id)`, `undo_all_learned()`, `learned_image(id)` and `map_areas()` show and take
+  back what was learned; event `map_learned`; command `image-guided-ptz map-learning`.
+- (*) `fill_gaps()` drives to spots the map cannot locate and learns them. A view on the way that the setup map knows
+  counts as a second look, like the one at the start.
+- Nothing is learned while the lens is held at the focus of a place, or while the camera has not confirmed that
+  its autofocus is back.
+
+Added: a focus of its own for a place (off until a place gets one)
+- (*) For cameras whose autofocus goes for the background: draw what has to be sharp, the focus is moved once
+  through its range, every visit sets the best position. Web page card "Focus", `find_focus()`, `nudge_focus()`,
+  `clear_focus()`, `live_picture(focus_peaking=True)`. Needs a driver with focus commands; the ONVIF driver has them.
+- `focus_held_or_owed`: pictures may show the fixed focus of a place.
+- Event `autofocus_unconfirmed`: the camera accepted "autofocus on" three times without ever reporting it; from
+  then on the command counts.
+
+Added: following
+- `follow(..., age_s=)`: how old the picture is.
+- (*) `follow(..., start=)`: where the camera looks when following starts.
+- (*) `FollowConfig(lead=True)`: aim ahead of a target that moves steadily. Off, because hopping targets then have
+  the wanted size less often.
+- `forget_pose()`: somebody else moved the camera.
+- Event `target_given_up` when following is over, before the camera drives home, also after a stop or an error
+  (`target_lost` still comes when it is there).
+
+Changed
+- `places patrol` prints "hit" or "missed" after each visit, no longer "TREFFER" or "daneben". Programs that read this
+  line need a change.
+- `places patrol` ends with exit code 2 when it was too dark for the way home, after a safety stop, after too many failed
+  visits in a row, and when the way home was not confirmed; before, with 0. An ordinary end (0) and Ctrl-C (130) stay.
+- (*) Following corrects the length of its zoom pulses by what the last ones did.
+- (*) After following, the camera drives home with the fast drive if the picture confirms where it looks
+  (`FollowConfig.fast_home`); otherwise as before.
+- (*) The fast way home, also with `go_home(start=...)`, ends with a closer alignment on the home picture.
+  On the simulator it takes about 10 s instead of 6 s from a view 20 degrees away.
+- (*) The pixel limits of the alignment after a fast drive scale with the width of the picture. Nothing changes
+  for pictures 800 pixels wide.
+- (*) A move that seems to push against an end stop looks at a second picture and sends one more short
+  pulse before it reports the stop. Two pulses in a row that needed this second look are a stop in any case.
+- (*) A fast drive corrects its drive factor only by what gear slack cannot explain, also after a start, a careful drive
+  or a step into a gap of the map.
+- (*) The fast way home no longer swings around its goal: a short pause between pan and tilt, and no turning away
+  from what is near enough. In the simulator 15.8 s at most instead of 19.4 s.
+- The calculated position of a careful drive (`drive_progress()`) counts the gear slack of a step back.
+  Before, the next drives could turn too far and needed a correction.
+- (*) Following that takes over while a visit zooms out gets the zoom measured last, not the one from before.
+- (*) The alignment on a picture and the setup's search for the end stops look twice as well: a single picture
+  without motion, for example one from before the pulse, is no end stop any more.
+- (*) A match of fewer than 25 points no longer steers the alignment or the way home by itself: the next picture must
+  say the same, or the zoom just measured must fit. Otherwise it counts as no match.
+- (*) A map with fewer than two spots for the zoom measurement also uses views a little nearer to home, looked at
+  from further away. The distance to home a spot needs is the same.
+- (*) The setup measures up to three more zoom levels where the pan/tilt speed changes a lot between two
+  neighbours (2 to 4 minutes each). A camera whose speed hardly changes gets none.
+- (*) From a strong zoom a visit, a new place and the way home zoom out most of the way in one series of pulses
+  without a look in between: 4 waits instead of 7 or more. No pulse is longer than before (1.5 s), Stop acts between
+  two of them, and the two looks at the wide stop remain. The start zoom, which `return-home` needs after a crash,
+  then comes from a match of the wide view with the start view, or from the map if there is no sure match. If neither
+  is certain, or if the crash comes before the camera is at the wide stop, `return-home` does not know it and leaves
+  the zoom wide.
+- (*) Lost below the map, a camera whose longest pulse reaches that far tilts up in steps of two thirds of a picture
+  instead of one third. The whole map is searched every two thirds in any case.
+- (*) When the alignment after a drive finds nothing, the camera is looked for where the drive ended before the whole
+  map is searched.
+- (*) A picture that has settled is not waited for a second time (about 2 s each, several times per drive). Two
+  fresh frames without motion are still needed. After an interrupted or failed pulse, and for pictures that are
+  stored as a reference, the full wait stays.
+- Searching the whole map compares the likely views first and stops if one of them matches strongly: about a sixth
+  of the time on a map of 83 views, with the same result for all of 101 recorded pictures. Weak and unknown views
+  are compared with every view as before, which costs a tenth more.
+- (*) The setup is shorter. After a pan or tilt pulse it waits for the measured delay of the picture instead of the
+  longest time any test move needed; two still pictures are required as before. If the picture does not show that the
+  camera moved (the pictures may come late for a while), after a zoom pulse, for pictures the map keeps and for
+  pictures that look smeared the wait is the old one. Limits and verdict are unchanged. Twelve simulated setups took
+  36 instead of 49 minutes on average.
+- (*) In the setup a position is looked for near the last known one first. Only a strong match counts there,
+  otherwise the whole map is searched. The test from a random pose still searches the whole map.
+- The setup's test of the map uses up to four processor cores; the figures are the same.
+- (*) `image-guided-ptz setup --skip-zoom` leaves the zoom measurement out. Map and wide places are ready earlier,
+  zoomed places stay blocked, the setup ends with exit code 5; `--redo-zoom` measures the zoom later. If all planned
+  levels are there already, only the further ones are left out.
+- (*) While the zoom table is incomplete, following zooms in only as far as was measured (event `follow_started` says
+  so in `zoom_max` and `zoom_limited`), and a new place is cut to that zoom with a warning; before, following used up
+  to 10x, and a new place was saved but could not be visited. Saving the current view beyond that zoom is refused.
+- A picture is searched for features once, not again for the comparison after the next pulse.
+- Finding a view on the map is faster for everybody, also with learning off: comparing the points of two pictures
+  takes about a fifth of the time and gives exactly the same matches.
+
+Fixed
+- (*) A map that tears although its pictures match is reported at the end of the setup: where, how far, and the likely
+  cause if the matches point to one, the width of the lens or the elevation of the start view. On a real camera drives
+  across such a tear ended up to 18 degrees beside their goal and needed a second correction. The map is not changed.
+  A wide lens that bends the picture gives such reports as well, or the note that the map could not be judged. See
+  docs/decisions.md.
+- (*) A zoom level that ended in the upper or lower stop is repeated further from it. Before, a camera that always
+  moves alike ended there again, and the zoom table stayed incomplete (simulator). An extra row where the speed
+  jumps gets the same second try.
+- (*) Following a small target at the largest zoom no longer swings: when one pulse passed the limit, the camera
+  zoomed out and in again without end. Seen on the simulator with the zoom speeds of a real camera; 0.3.0 has it too.
+- (*) A connection that delays the Stop made short zoom-stage pulses nearly as long as the long ones; the setup
+  then ended with "no line through the pulses" and without the 3.8x level.
+- (*) If the setup's drive to the longest zoom lost the picture early, places drawn with a rectangle and following
+  stayed below that zoom (1.8x on a real camera), although the zoom levels were then measured up to 3.7x. Now the
+  highest measured level counts, also for the files of earlier setups: no new setup is needed.
+- (*) A further try for a missing zoom level was thrown away beside a level that did not count itself; the zoom
+  table then stayed incomplete although the zoom had been reached.
+- (*) The zoom measurement creeps a little with every level. If that ended at an end stop, the spot was given up,
+  and a map with one good spot got an incomplete zoom table. Now the camera drives to the spot again and repeats the
+  level, once per spot.
+- (*) The zoom measurement of the setup took long pulses that ended in an end stop after most of their way for a slow
+  camera (0.7 of the true tilt speed near the upper stop). Now a clearly shorter one is checked with one short pulse,
+  and left out if it was the stop.
+- A drawn rectangle that needs more zoom than was measured gives a warning in the result
+  (`warnings`, `requested.warnings`); before, the zoom was cut without a word.
+
 ## 0.3.0
 
 First version on PyPI.

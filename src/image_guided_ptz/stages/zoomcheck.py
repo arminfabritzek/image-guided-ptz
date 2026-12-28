@@ -14,7 +14,9 @@ almost only in tilt, so this stage measures both axes at the same zoom:
 * end-stop safety: a clean pulse that moves less than a quarter of the expected
   angle is repeated once with the short pulse; only if that repeat stays still
   as well (judged against the measured pulse, not the guess) is it an end stop,
-  and one reverse pulse as long as both backs off.
+  and one reverse pulse as long as both backs off. A long pulse clearly shorter than
+  another long one is judged the same way; if it was the stop, that pulse is left out,
+  and the level still counts if enough whole ones remain.
 
 The pulse pattern is symmetric, so the net pan/tilt motion is about zero.
 """
@@ -35,6 +37,12 @@ from image_guided_ptz.stages.common import Rig, report_dir, utc_now, write_json
 
 AXIS_FIRST_DIR: dict[str, int] = {"pan": 1, "tilt": -1}  # tilt down first (upper stop near the start view)
 LONG_PULSE_MIN_MS = 200  # a long pulse is halved (once per level) down to this when its shift cannot be matched
+# The line through short and long pulses needs their real lengths this far apart (the fit
+# itself refuses below LINE_MIN_SPAN_S). A connection that delays the Stop makes short pulses
+# longer than ordered (80 ms became 145 ms on a Linux loopback at three times the speed);
+# the long pulse then has to be longer, too.
+LINE_MIN_SPAN_S = 0.1
+LONG_ABOVE_SHORT_S = 0.12
 # long pulses per direction in the setup. One per direction left a 10-20 % difference
 # between the two directions of one level unexplained (real camera: pan +1.26 deg in
 # a check run, 1.17-1.20 at the same spot in two other runs); with three the scatter
@@ -58,6 +66,10 @@ RECENTRE_TOL_DEG = 0.5
 RECENTRE_TRIES = 2
 TAKEUP_MOVED_PX = 3.0  # a take-up pulse that shifts the image more than this has moved
 SMALL_MOVE_FRACTION = 0.25  # a clean pulse below this share of the expected angle is suspect
+# a long pulse shorter than the longest one of the axis by more than this share is suspect, too:
+# it may have ended in the stop after most of its way. The two directions differ by 10-20 % (SV3C).
+# Only the repeat decides, so a harmless suspect costs one short pulse
+CUT_SHORT_FRACTION = 0.2
 # the repeat of a suspect pulse "stays still" below this many pixels or below this share of
 # the suspect pulse (scaled to the repeat's length); a slow axis repeats its small move
 STILL_PX = 1.5
@@ -66,10 +78,16 @@ STILL_FRACTION = 0.5
 
 def _line_fit(xs: list[float], ys: list[float]) -> tuple[float, float] | None:
     """Least-squares angle = intercept + slope * window (needs two distinct windows)."""
-    if len(xs) < 2 or max(xs) - min(xs) < 0.1:
+    if len(xs) < 2 or max(xs) - min(xs) < LINE_MIN_SPAN_S:
         return None
     slope, intercept = np.polyfit(np.asarray(xs), np.asarray(ys), 1)
     return float(slope), float(intercept)
+
+
+def _least_long_ms(rows: list[dict[str, Any]], short_ms: int) -> int:
+    """How long a long pulse has to be at least, after how long the short ones really were."""
+    lasted = [r["window_s"] for r in rows if r["duration_ms"] == short_ms and r.get("window_s")]
+    return 10 * math.ceil(100.0 * (max(lasted) + LONG_ABOVE_SHORT_S)) if lasted else 0
 
 
 def _recentre(session: Session, model: MotionModel, axis: str, zoom: float, ref: Any, *,
@@ -150,6 +168,7 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
         rows: list[dict[str, Any]] = []
         stopped = False
         blind = False
+        last_dir = 0
         axis_ref = prev
         long_ms = long_planned
         half_px = (model.width if axis == "pan" else model.height) / 2.0
@@ -206,6 +225,8 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
                     prev = session.settled_frame()
                     blind = True
                     break
+                long_ms = max(long_ms, _least_long_ms(rows, short_ms))
+                last_dir = d
                 queue = ([short_ms, short_ms] if rnd == 0 else []) + [long_ms]
                 while queue:
                     ms = queue.pop(0)
@@ -220,17 +241,25 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
                     if not r.success:
                         # a long pulse that shifted the image too far to match (a camera that
                         # does not slow down at zoom): once more at half the length
-                        if ms > short_ms and ms // 2 >= LONG_PULSE_MIN_MS and ms == long_ms:
-                            long_ms = ms // 2
+                        half = max(ms // 2, _least_long_ms(rows, short_ms))
+                        if ms > short_ms and ms // 2 >= LONG_PULSE_MIN_MS and ms == long_ms and half < ms:
+                            long_ms = half
                             queue = [long_ms if q == ms else q for q in queue] + [long_ms]
                             row["retry_ms"] = long_ms
                         continue
                     px = abs((r.pixel_dx if axis == "pan" else r.pixel_dy) or 0.0)
                     deg = math.degrees(math.atan(px / f_z))
                     row.update(px=px, deg=deg, window_s=float(rec.effective_window_s or ms / 1000.0))
+                    if ms == short_ms and (least := _least_long_ms(rows, short_ms)) > long_ms:
+                        queue = [least if q == long_ms else q for q in queue]
+                        long_ms = least
                     expected = model.fit_for(axis, d, zoom=zoom).angle(ms)
-                    if expected > 0.05 and limits.under("zoom_level.small_move", deg, SMALL_MOVE_FRACTION * expected,
-                                                        strict=True):
+                    longest = max((r["deg"] for r in rows[:-1] if r["kind"] == "clean" and r["duration_ms"] == ms > short_ms
+                                   and r.get("deg") is not None), default=0.0)
+                    cut_short = limits.under("zoom_level.cut_short", deg, (1.0 - CUT_SHORT_FRACTION) * longest, strict=True)
+                    small = expected > 0.05 and limits.under("zoom_level.small_move", deg, SMALL_MOVE_FRACTION * expected,
+                                                             strict=True)
+                    if small or cut_short:
                         # an end stop, or an axis slower than the guess / the last of the gear
                         # slack. A real setup run: tilt at 1.83x moved 0.148 deg per
                         # 80 ms against 0.593 expected (limit 0.148) and lost its row. The guess
@@ -259,7 +288,8 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
                             back_ms = min(session.driver.capabilities.max_pulse_ms, ms + short_ms)
                             session.pulse(duration_ms=back_ms, note=f"zoomcheck:{axis}:backoff", **{axis: -d})
                             prev = session.settled_frame()
-                            stopped = True
+                            last_dir = -d
+                            stopped = small  # after most of its way: the pulses before were whole, and may be enough
                             break
                         # it moves: the repeat is a clean same-direction step. A same-length
                         # suspect that moved clearly less than its repeat ran partly in the slack
@@ -320,7 +350,7 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
         # only with several rounds (one round: the sequence zoomcheck used on the camera);
         # after an end stop the level does not count and the back-off is enough
         if long_repeats > 1 and not (stopped or blind):
-            recentre = _recentre(session, model, axis, zoom, axis_ref, last_dir=-first_dir, fit=fit)
+            recentre = _recentre(session, model, axis, zoom, axis_ref, last_dir=last_dir, fit=fit)
             prev = session.settled_frame()
         need_long = min(ZOOM_LEVEL_MIN_LONG, long_repeats)
         invalid = None
@@ -332,6 +362,9 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
             for dd in (first_dir, -first_dir):
                 n_long = sum(1 for r in clean if r["direction"] == dd and r["duration_ms"] > short_ms)
                 n_short = sum(1 for r in clean if r["direction"] == dd and r["duration_ms"] == short_ms)
+                if n_long < need_long and any(r["direction"] == dd and r.get("end_stop") for r in rows):
+                    invalid = "end stop"
+                    break
                 if n_long < need_long or n_short < 1:
                     invalid = (f"direction {dd:+d}: {n_long} matched long and {n_short} short pulse(s), "
                                f"need {need_long} and 1")
@@ -370,6 +403,15 @@ def measure_axis_speeds(session: Session, model: MotionModel, zoom: float, *,
 # 0.30 at 1.85x): the step lies above 1.9x, and a near object sits at 1.93x. So the setup
 # measures every 0.1x from 1.8x to 2.2x, and once above the step.
 ZOOM_SPEED_LEVELS: tuple[float, ...] = (1.8, 1.9, 2.0, 2.1, 2.2, 3.8)
+# Where the speed of neighbouring rows (the wide view included) differs by more than this
+# factor and they lie further apart than the gap (ln), a row in between is worth its three
+# minutes: the model draws a straight line there, and a camera that changes its speed in a
+# step is then up to that factor off. At most so many extra rows; one that fails is left out.
+ZOOM_JUMP_FACTOR = 1.35
+ZOOM_JUMP_PULSE_MS = 400
+ZOOM_JUMP_MIN_GAP_LN = 0.15
+ZOOM_JUMP_LEVELS = 3
+ZOOM_JUMP_SAME_LN = 0.15  # an extra row this close to the straight line (ln): no step in that gap
 # closed-loop zoom tolerance per level (ln). The levels need not be hit exactly: each
 # row holds the zoom measured in the image. The SV3C's smallest zoom step is not
 # measured; the real-like simulator coasts ~12 % per zoom pulse, so neighbouring fine
@@ -396,6 +438,43 @@ def distinct_zooms(zooms: list[float], lo: float = ZOOM_FINE_RANGE[0], hi: float
         if not out or limits.over("zoom_level.distinct", math.log(z / out[-1]), ZOOM_LEVEL_MIN_GAP_LN):
             out.append(z)
     return out
+
+
+def _jump_pulse(model: MotionModel, axis: str, zoom: float) -> float:
+    return float(np.mean([model.fit_for(axis, d, zoom=zoom).angle(ZOOM_JUMP_PULSE_MS) for d in (1, -1)]))
+
+
+def same_pulses(a: MotionModel, b: MotionModel, zoom: float) -> bool:
+    """Both models turn the camera about as far there: the row in between added nothing."""
+    return all(limits.under("zoom_level.no_jump",
+                            abs(math.log(max(_jump_pulse(a, axis, zoom), 1e-6) / max(_jump_pulse(b, axis, zoom), 1e-6))),
+                            ZOOM_JUMP_SAME_LN) for axis in ("pan", "tilt"))
+
+
+def jump_level(model: MotionModel, rows: dict[str, list[list[float]]], tried: list[float],
+               fine: list[float] | None = None) -> float | None:
+    """The zoom for one more row: the middle of the neighbours between which a pulse of
+    ``ZOOM_JUMP_PULSE_MS`` changes its angle most, if that is a jump; None if the table
+    needs none (or one was tried there). Next to a row of ``fine`` the straight line between
+    the rows was right: the speed changes evenly there, not in a step. ``model`` holds ``rows`` already. The angle, not
+    the slope: at tele the slope comes from short pulses and scatters far more."""
+    best: tuple[float, float] | None = None
+    for axis, rr in rows.items():
+        zooms = [1.0] + sorted(r[0] for r in rr)
+        for z0, z1 in zip(zooms, zooms[1:]):
+            if limits.under("zoom_level.jump_gap", math.log(z1 / z0), ZOOM_JUMP_MIN_GAP_LN):
+                continue
+            if any(abs(math.log(z / f)) < 1e-6 for f in fine or [] for z in (z0, z1)):
+                continue
+            a0, a1 = _jump_pulse(model, axis, z0), _jump_pulse(model, axis, z1)
+            if min(a0, a1) <= 0:
+                continue
+            change = abs(math.log(a1 / a0))
+            mid = math.sqrt(z0 * z1)
+            if limits.over("zoom_level.jump", change, math.log(ZOOM_JUMP_FACTOR), strict=True) and (best is None or change > best[0]) \
+                    and all(abs(math.log(mid / t)) > ZOOM_JUMP_MIN_GAP_LN / 2 for t in tried):
+                best = (change, mid)
+    return best[1] if best else None
 
 
 def _zoom_from_wide(session: Session, model: MotionModel, wide: np.ndarray, target: float,
@@ -557,9 +636,12 @@ def measure_zoom_speeds(session: Session, model: MotionModel, *, levels: tuple[f
         store_zoom_rows(model, rows, source)
         return True
 
-    def bunched(z: float) -> float | None:
-        return next((m for m in (r[0] for r in rows["pan"]) if limits.under("zoom_level.bunched", abs(math.log(z / m)),
-                                                                         ZOOM_LEVEL_MIN_GAP_LN, strict=True)), None)
+    def bunched(z: float, *, counts: bool = False) -> float | None:
+        """The measured zoom ``z`` sits on. ``counts``: only one that counts as a fine level. A row just above
+        the fine range (2.262x) does not, so a further try beside it (2.226x) does add a fine level."""
+        have = [r[0] for r in rows["pan"]]
+        return next((m for m in (distinct_zooms(have) if counts else have)
+                     if limits.under("zoom_level.bunched", abs(math.log(z / m)), ZOOM_LEVEL_MIN_GAP_LN, strict=True)), None)
 
     def widest_gap() -> tuple[float, float]:
         lo, hi = ZOOM_FINE_RANGE
@@ -575,7 +657,7 @@ def measure_zoom_speeds(session: Session, model: MotionModel, *, levels: tuple[f
         zoom (or, with ``in_range``, outside the fine range)."""
         lo, hi = ZOOM_FINE_RANGE
         for _ in range(ZOOM_BUNCH_RETRIES):
-            if bunched(z) is None and (not in_range or lo <= z <= hi):
+            if bunched(z, counts=in_range) is None and (not in_range or lo <= z <= hi):
                 break
             direction = towards_gap(z)
             z, how = _small_zoom_step(session, wide, z, direction)
@@ -663,7 +745,7 @@ def measure_zoom_speeds(session: Session, model: MotionModel, *, levels: tuple[f
                                           "zoom_how": [st["how"] for st in fsteps]}
                 out_levels.append(fentry)
                 fine["tries"].append(round(mid, 3))
-                if bunched(zreached) is not None or not lo <= zreached <= hi:
+                if bunched(zreached, counts=True) is not None or not lo <= zreached <= hi:
                     fentry["error"] = "fill zoom landed on a measured zoom or outside the fine range"
                     continue
                 measure_here(fentry, zreached, fsteps)

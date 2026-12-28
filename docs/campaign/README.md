@@ -121,20 +121,25 @@ Three things to know when reading it:
   (`f07c835` does not read `PTZ_TEST_SEED`; its scatter is another one). Several seeds that got worse and
   none that got better are worth a look, whatever p says.
 
+`0.4.0.json` was made from the final code of 0.4.0. The same campaign had run before on `b6110dc`; since then only the
+exit code and the printed line of `places patrol` and the version number changed in `src/`. Every number is the same.
+
+`reference.json` is now the table of the released 0.3.0 (`v0.3.0`, the same as `0.3.0.json`). The column "Reference" in
+`0.3.0.md` is an older one, the version before it (`f07c835`).
+
 `reference.json` is replaced only by a release, with the table of that release. Never to make a red table
 green. After a change of a case the old release has to be measured again with the new cases:
 
 ```
-mkdir OLD && git archive f07c835 src | tar -x -C OLD       # the last public version
-python tools/campaign.py run --out REF --src OLD/src --jobs 20 --case setup --case places --case home \
-    --case drives --case follow --case range --case spots
-python tools/campaign.py table REF --save docs/campaign/reference.json \
-    --leave-out "demo=its simulator ignores the seed, all runs are the same run"
+mkdir OLD && git archive v0.3.0 src | tar -x -C OLD        # the last public version
+python tools/campaign.py run --out REF --src OLD/src --jobs 20
+python tools/campaign.py table REF --save docs/campaign/reference.json
 ```
 
-`f07c835` is measured without `demo` for the reason given there. `compare` and `check` then print the rates
-of `demo` as not compared: somebody has to read them before the release. Violations of the old code do not
-block, only those of the new one.
+A case the old code cannot be measured with is left out with its reason (`--leave-out "CASE=REASON"`; for 0.3.0 that was
+`demo`, because the simulator of `f07c835` ignores the seed). `compare` and `check` then print its rates as not
+compared: somebody has to read them before the release. Violations of the old code do not block, only those of the
+new one.
 
 ## Distances
 

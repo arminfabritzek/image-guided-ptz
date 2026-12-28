@@ -40,6 +40,8 @@ import shlex
 import shutil
 import statistics
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -53,7 +55,8 @@ from image_guided_ptz import limits
 from image_guided_ptz.config import DATA_DIR, REPORTS_DIR, SOURCE_ROOT, is_source_checkout
 from image_guided_ptz.control import return_tolerance_px, within_return_tolerance
 from image_guided_ptz.drivers.base import Capabilities
-from image_guided_ptz.mapping import KeyframeMap, localize
+from image_guided_ptz.focus import FocusHold
+from image_guided_ptz.mapping import KeyframeMap, judge_breaks, localize
 from image_guided_ptz.motion_model import MotionModel
 from image_guided_ptz.safety import describe_exception
 from image_guided_ptz.session import Session
@@ -77,6 +80,8 @@ ZOOM_START_ESTIMATE_S = 150
 STAGE_ESTIMATE_S = {"bringup": 90, "calibrate": 500, "range": 420, "map": 150, "home": 150, "zoom": ZOOM_START_ESTIMATE_S + ZOOM_LEVEL_ESTIMATE_S + ZOOM_RESERVE_S, "localization": 240,
                     "selfcheck": 360, "return_home": 150}
 MAP_CHUNK_RESERVE_S = 200  # a map chunk overran its budget by ~100 s and then needs ~60 s to return to its start view
+ZOOM_LEFT_OUT = "left out on request (--skip-zoom)"
+EXTRA_NOT_FINISHED = "not finished"  # an extra zoom row that was begun
 RETRY_STAGES = {"bringup", "calibrate", "range", "map", "home", "zoom", "return_home"}  # one automatic retry each
 
 # --- PASS/FAIL rule (frozen before the real-camera runs) ---
@@ -114,6 +119,10 @@ END_STOP_MARGIN_FOV = 0.5  # candidates at least half an image width away from a
 # the zoomed part of the spot (its central quarter) lies outside the home image from
 # 0.5 + 0.125 = 0.625 image widths on; 0.75 leaves a margin
 ZOOM_SPOT_MIN_HOME_FOV = 0.75
+# with fewer than two spots a view a little nearer to home serves too, looked at from this far
+# away: at most 0.15 image widths beside the view, so most of what was judged stays in the picture
+ZOOM_SPOT_MOVED_HOME_FOV = 0.80
+ZOOM_SPOT_MAX_MOVE_FOV = 0.15
 # image centre at most this far below the horizon: distant structure preferred. The map tilt
 # is horizon-referenced (calibrate's tilt_offset). A real setup picked the floor below the camera at
 # -43.6 deg - a flat surface rotates like a distant view and passes the non-rotation check.
@@ -156,6 +165,9 @@ class SetupConfig:
     # run the zoom stage again (after "zoom table incomplete", or to re-measure); the
     # other stages stay as they are
     redo_zoom: bool = False
+    # leave the zoom measurement out: the map and wide places are ready about half an hour
+    # earlier, zoomed places stay blocked until ``redo_zoom``
+    skip_zoom: bool = False
     argv: list[str] = field(default_factory=list)
 
     def reports(self) -> Path:
@@ -523,6 +535,25 @@ def centre_features(img: np.ndarray) -> int:
     return len(cv2.ORB_create(nfeatures=500, edgeThreshold=8, patchSize=15).detect(g, None))
 
 
+def _moved_from_home(m: KeyframeMap, c: dict[str, Any], home_pose: tuple[float, float],
+                     pan_limits: tuple[float, float] | None) -> dict[str, Any] | None:
+    """The view ``c``, too near to home for a zoom spot, from a direction further away; None if
+    that is too far beside it, at a pan end stop, or outside the map."""
+    hf = m.hfov()
+    d_pan, d_tilt = geo.wrap_deg(c["pan"] - home_pose[0]), c["tilt"] - home_pose[1]
+    away = geo.angular_distance((c["pan"], c["tilt"]), home_pose)
+    if away < (ZOOM_SPOT_MOVED_HOME_FOV - ZOOM_SPOT_MAX_MOVE_FOV) * hf:
+        return None
+    share = ZOOM_SPOT_MOVED_HOME_FOV * hf / away
+    tilts = [k.tilt for k in m.keyframes]
+    pan, tilt = c["pan"] + (share - 1.0) * d_pan, min(max(tilts), max(min(tilts), home_pose[1] + share * d_tilt))
+    if pan_limits and not pan_limits[0] + END_STOP_MARGIN_FOV * hf <= pan <= pan_limits[1] - END_STOP_MARGIN_FOV * hf:
+        return None
+    if not limits.over("setup.zoom_spot_home", geo.angular_distance((pan, tilt), home_pose), ZOOM_SPOT_MIN_HOME_FOV * hf):
+        return None  # the edge of the map took the distance away again
+    return {**c, "pan": pan, "tilt": tilt, "moved_from": [c["pan"], c["tilt"]]}
+
+
 def zoom_spots(m: KeyframeMap, *, home_pose: tuple[float, float], pan_limits: tuple[float, float] | None = None,
                n: int = 6) -> list[dict[str, Any]]:
     """Calibration spots for the zoom measurement, best first. Views near the horizon
@@ -534,12 +565,24 @@ def zoom_spots(m: KeyframeMap, *, home_pose: tuple[float, float], pan_limits: tu
     the floor below the camera) whose image centre -
     all that stays in view at the tele end - is textured too; at least one image
     width from the home view (a hanging object may swing there) and half an
-    image from a pan end stop; the spots at least one image apart."""
+    image from a pan end stop; the spots at least one image apart. With fewer than two such
+    views, views a little nearer to home are looked at from further away (last in the order)."""
     hf = m.hfov()
-    cands = [c for c in score_views(m, pan_limits=pan_limits)
-             if c["score"] > 0 and c.get("nonrot_median", float("inf")) <= START_MAX_NONROT
-             and limits.over("setup.zoom_spot_home", geo.angular_distance((c["pan"], c["tilt"]), home_pose),
-                             ZOOM_SPOT_MIN_HOME_FOV * hf)]
+    good = [c for c in score_views(m, pan_limits=pan_limits)
+            if c["score"] > 0 and c.get("nonrot_median", float("inf")) <= START_MAX_NONROT]
+    far = [limits.over("setup.zoom_spot_home", geo.angular_distance((c["pan"], c["tilt"]), home_pose),
+                       ZOOM_SPOT_MIN_HOME_FOV * hf) for c in good]
+    picked: list[dict[str, Any]] = []
+    _pick_spots(m, [c for c, ok in zip(good, far) if ok], picked, n)
+    if len(picked) < 2:
+        moved = [_moved_from_home(m, c, home_pose, pan_limits) for c, ok in zip(good, far) if not ok]
+        _pick_spots(m, [c for c in moved if c is not None], picked, n)
+    return picked
+
+
+def _pick_spots(m: KeyframeMap, cands: list[dict[str, Any]], picked: list[dict[str, Any]], n: int) -> None:
+    """The best of ``cands``, one image apart from each other and from those already in ``picked``."""
+    hf = m.hfov()
     for c in cands:
         c["near_horizon"] = c["tilt"] >= -ZOOM_SPOT_MAX_BELOW_HORIZON_DEG
     cands.sort(key=lambda c: (not c["near_horizon"], -c["score"]))
@@ -550,7 +593,6 @@ def zoom_spots(m: KeyframeMap, *, home_pose: tuple[float, float], pan_limits: tu
         out.append({**c, "centre_features": cf,
                     "spot_score": c["score"] * min(1.0, cf / ZOOM_CENTRE_MIN_FEATURES)})
     out.sort(key=lambda c: (not c["near_horizon"], -c["spot_score"]))
-    picked: list[dict[str, Any]] = []
     for c in out:
         if c["spot_score"] <= 0 or len(picked) >= n:
             continue
@@ -558,7 +600,6 @@ def zoom_spots(m: KeyframeMap, *, home_pose: tuple[float, float], pan_limits: tu
                             hf, strict=True) for p in picked):
             continue
         picked.append(c)
-    return picked
 
 
 def tilt_top(m: KeyframeMap, bounds: dict[str, Any], home_pose: tuple[float, ...]) -> float:
@@ -576,18 +617,30 @@ def tilt_bottom(range_summary: dict[str, Any]) -> float | None:
     return float(td["limit_deg"]) if td.get("end") == "stop" and td.get("limit_deg") is not None else None
 
 
-def zoom_measure_pose(spot: dict[str, Any], top: float | None, bottom: float | None = None) -> tuple[float, float]:
+def zoom_margin_after_a_stop(model: MotionModel) -> float:
+    """How far from the stops a level is repeated that ended in one: the usual margin and one slack for every round
+    of the measurement. An estimate of how far the rounds creep, not a bound: a take-up pulse is planned for 1.5
+    times the slack plus 0.2 deg and lasts at least 300 ms, and can go past the slack by as much (3.2 deg per round
+    with a slack of 3 in the simulator). After a pan stop the tilt distance grows as well, without use or harm."""
+    from image_guided_ptz.stages.zoomcheck import ZOOM_LONG_REPEATS
+
+    slack = max(abs(model.backlash_deg("tilt+")), abs(model.backlash_deg("tilt-")))
+    return ZOOM_TILT_STOP_MARGIN_DEG + ZOOM_LONG_REPEATS * slack
+
+
+def zoom_measure_pose(spot: dict[str, Any], top: float | None, bottom: float | None = None,
+                      margin: float = ZOOM_TILT_STOP_MARGIN_DEG) -> tuple[float, float]:
     """Where the zoom speed is measured for ``spot``: its pan, its tilt but at least
-    ``ZOOM_TILT_STOP_MARGIN_DEG`` below ``top`` and above ``bottom`` (the lower stop:
+    ``margin`` below ``top`` and above ``bottom`` (the lower stop:
     a simulated setup's only spot sat 3.3 deg above it and the first take-up down ran
-    into it). The spot keeps its near-horizon tier (the margin lowers a top-row spot by
-    a few degrees, inside the 10 deg tier)."""
+    into it), in the middle if there is no room for that. The usual margin keeps a spot in its
+    near-horizon tier: it lowers a top-row spot by a few degrees, inside the 10 deg tier."""
     tilt = float(spot["tilt"])
     if top is not None:
-        tilt = min(tilt, top - ZOOM_TILT_STOP_MARGIN_DEG)
+        tilt = min(tilt, top - margin)
     if bottom is not None:
-        tilt = max(tilt, bottom + ZOOM_TILT_STOP_MARGIN_DEG)
-        if top is not None and top - bottom < 2 * ZOOM_TILT_STOP_MARGIN_DEG:
+        tilt = max(tilt, bottom + margin)
+        if top is not None and top - bottom < 2 * margin:
             tilt = (top + bottom) / 2
     return float(spot["pan"]), tilt
 
@@ -598,6 +651,16 @@ def zoom_tilt_first(tilt: float, top: float | None, bottom: float | None) -> int
     if bottom is None or top is None:
         return -1
     return 1 if tilt - bottom < top - tilt else -1
+
+
+def ran_into_stop(error: str | None, tilt: float, top: float | None, bottom: float | None) -> bool:
+    """Whether a zoom level probably failed because the measurement ran into an end stop:
+    it says so, or tilt failed at a spot within two margins of a tilt stop (pulses that end
+    in the stop halfway do not look like one, but fit no line: "speed not positive")."""
+    if not error:
+        return False
+    near = any(t is not None and abs(tilt - t) <= 2 * ZOOM_TILT_STOP_MARGIN_DEG for t in (top, bottom))
+    return ": end stop" in error or (near and "tilt: " in error)
 
 
 def centre_probe(s: Session, pairs: int = ZOOM_PROBE_PAIRS) -> dict[str, Any]:
@@ -647,9 +710,6 @@ class SetupRunner:
         if self.cfg.max_seconds is None:
             return None
         return self.cfg.max_seconds - (self.now() - self.t0)
-
-    def _settle(self, model: MotionModel) -> float:
-        return max(1.0, float(model.notes.get("settle_s", 1.5) or 1.5))
 
     def _copy_json(self, src: Path, name: str) -> None:
         dst = self.rep / name
@@ -836,11 +896,44 @@ class SetupRunner:
                 if s.get("stopped") == "max_seconds":
                     raise Paused("map: no time left for another cell (the grid continues on the next run)")
                 break  # stuck: no reachable cell left
+        breaks = self._report_breaks()
         m = self.map()
         pans = [k.pan for k in m.keyframes]
         tilts = [k.tilt for k in m.keyframes]
         return {"keyframes": len(m.keyframes), "pan_span": [min(pans), max(pans)], "tilt_span": [min(tilts), max(tilts)],
-                "bounds": bounds, "chunks": len(st.get("chunks", [])), "last_stop": chunks[-1]["stopped"] if chunks else None}
+                "bounds": bounds, "chunks": len(st.get("chunks", [])), "last_stop": chunks[-1]["stopped"] if chunks else None,
+                "breaks": breaks}
+
+    def _report_breaks(self) -> dict[str, Any]:
+        """The finished map: is it broken anywhere? The user is told where, how far, and what the likely
+        cause is. The map stays as it is: a map solved anew by the wrong cause fits its own matches
+        and is further off than before (docs/decisions.md)."""
+        m = self.map()
+        out = judge_breaks(m, int(m.meta.get("fixed_keyframe", 0)))
+        said = self.state.get("notes", [])
+        # what an earlier run of this stage said of the map no longer counts
+        notes = [n for n in said if not (n.startswith("map: ") and ("do not fit together" in n or "could not be judged" in n))]
+        if out["breaks"]:
+            worst = max(out["breaks"], key=lambda x: x["off_deg"])
+            views = [m.keyframes[v] for v in worst["views"]]
+            pan, tilt = statistics.fmean(k.pan for k in views), statistics.fmean(k.tilt for k in views)
+            why = {
+                "lens": f"Likely cause: the lens shows about {(out.get('lens') or {}).get('hfov_deg', 0):.0f} deg, the calibration "
+                        f"measured {out.get('hfov_deg', 0):.0f}",
+                "elevation": f"Likely cause: the start view looks about {abs((out.get('elevation') or {}).get('off_deg', 0)):.0f} deg "
+                             f"{'lower' if (out.get('elevation') or {}).get('off_deg', 0) < 0 else 'higher'} than calibrated",
+                None: "The cause is not clear (a lens that bends the picture can do this as well)",
+            }[out["cause"]]
+            notes.append(f"map: {len(out['breaks'])} pairs of views do not fit together, worst near pan {pan:.0f}, tilt {tilt:.0f} "
+                         f"({worst['off_deg']:.0f} deg). Drives there may need a second correction. {why}. The map was not changed")
+        if "not_judged" in out:
+            left_out, of = out["not_judged"]
+            notes.append(f"map: could not be judged: in {left_out} of {of} pairs of views no turn of the camera explains the "
+                         "match. A lens that bends the picture strongly does this, or something near")
+        if notes != said:
+            self.state["notes"] = notes
+            save_state(self.data, self.state)
+        return out
 
     # 5
     def _user_home(self) -> dict[str, Any] | None:
@@ -877,6 +970,7 @@ class SetupRunner:
     def stage_home(self) -> dict[str, Any]:
         from image_guided_ptz.control import zoom_to_stop
         from image_guided_ptz.stages.goto import goto_pose
+        from image_guided_ptz.stages.setup_drive import LookSession, known_pose, look_near
         from image_guided_ptz.stages.views import _tilt_up_to_stop
 
         mdl, m = self.model(), self.map()
@@ -907,17 +1001,17 @@ class SetupRunner:
                 "(or rerun setup with --home <keyframe>), then run the setup command again")
         res: dict[str, Any] = {"selection": sel,
                                "anchors": [{k: a[k] for k in ("id", "pan", "tilt", "score")} for a in anchors]}
-        with Session(self.rig.driver, self.rig.frames, name="setup-home", clock=self.rig.clock,
-                     settle_s=self._settle(mdl), return_home=False) as s:
+        with LookSession.for_model(self.rig.driver, self.rig.frames, name="setup-home", clock=self.rig.clock,
+                                   model=mdl, return_home=False) as s:
             zoom_to_stop(s, -1)
-            g = goto_pose(s, m, mdl, tuple(sel["pose"]))
+            g = goto_pose(s, m, mdl, tuple(sel["pose"]), current=known_pose(s, m, start_pose, where="home:start"))
             res["goto"] = {k: g.get(k) for k in ("ok", "final_error_fov", "legs", "error")}
             if g.get("error"):
                 raise RuntimeError(f"home: goto failed: {g['error']}")
             up = _tilt_up_to_stop(s, mdl)
             res["tilt_to_stop"] = {k: up.get(k) for k in ("reached_stop", "pulses")}
-            frame = s.settled_frame()
-            loc = localize(m, s.aligner, frame.image)
+            frame = s.settled_frame(s.settle_s)  # kept for good: never the shortened wait
+            loc = look_near(m, s.aligner, frame.image, tuple(sel["pose"]))
         if not loc.success:
             raise RuntimeError("home: the view at the stop does not localize on the new map")
         views = self.data / "views"
@@ -948,8 +1042,10 @@ class SetupRunner:
         from image_guided_ptz.motion_model import ZoomFit
         from image_guided_ptz.settle import NotSettled
         from image_guided_ptz.stages.calibrate import Calibrator, measure_zoom_range
-        from image_guided_ptz.stages.goto import goto_pose, map_return_home
-        from image_guided_ptz.stages.zoomcheck import ZOOM_SPEED_LEVELS, measure_zoom_speeds, store_zoom_rows
+        from image_guided_ptz.stages.goto import goto_pose
+        from image_guided_ptz.stages.setup_drive import LookSession, known_pose, return_from
+        from image_guided_ptz.stages.zoomcheck import (ZOOM_JUMP_LEVELS, ZOOM_SPEED_LEVELS, jump_level,
+                                                        measure_zoom_speeds, same_pulses, store_zoom_rows)
 
         mdl, m = self.model(), self.map()
         tables0 = copy.deepcopy((mdl.speed_scale, mdl.speed_scale_axis, mdl.intercept_axis))
@@ -981,30 +1077,124 @@ class SetupRunner:
         def levels_left() -> list[float]:
             return [lv for lv in ZOOM_SPEED_LEVELS if lv not in prog["done"]]
 
+        extra: list[dict[str, Any]] = prog.setdefault("extra", [])
+        for e in extra:
+            if e["error"] == EXTRA_NOT_FINISHED:
+                e["error"] = "the setup was stopped during this row"
+
+        def row_to_repeat() -> bool:
+            """The last extra row ended in a stop and is to be measured once more."""
+            return bool(extra) and extra[-1]["error"] == EXTRA_NOT_FINISHED
+
+        def next_levels() -> list[float]:
+            """The planned levels first, then rows where the speed jumps between two."""
+            left = levels_left()
+            if row_to_repeat():
+                return [extra[-1]["target"]]
+            if left or self.cfg.skip_zoom or len(extra) >= ZOOM_JUMP_LEVELS:
+                return left
+            table = copy.deepcopy(mdl)
+            store_zoom_rows(table, prog["rows"], source)  # after a pause the loaded model lacks them
+            level = jump_level(table, prog["rows"], [e["target"] for e in extra],
+                               fine=[e["reached"] for e in extra if e.get("as_expected")])
+            return [] if level is None else [level]
+
         def failed_spots() -> int:
             return sum(1 for t in tried if t.get("status") == "level_failed")
 
-        ctx: dict[str, Any] = {"start_pose": home_pose}
+        ctx: dict[str, Any] = {"start_pose": home_pose, "here": None}  # here: where the camera looks, if known
         measured_here = 0
         paused = False
         failure: str | None = None
-        with Session(self.rig.driver, self.rig.frames, name="setup-zoom", clock=self.rig.clock,
-                     settle_s=self._settle(mdl),
-                     home_fn=lambda s: map_return_home(s, m, mdl, ctx.get("start_pose"))) as s:
+
+        def store_table() -> tuple[bool, float, str | None, list[dict[str, Any]]]:
+            """The rows measured so far as the zoom table of ``calibration.yaml``."""
+            # the table holds the levels measured from the lowest one up, without a gap: across
+            # a missing level it would interpolate what was never measured
+            reached = {lv["target"]: lv.get("same_zoom_as") or lv["reached"] for lv in prog["levels"] if not lv.get("failed")}
+            lead: list[float] = []
+            for lv in sorted(ZOOM_SPEED_LEVELS):
+                if lv not in prog["done"]:
+                    break
+                lead.append(lv)
+            valid_up_to = max([reached[lv] for lv in lead if lv in reached], default=1.0)
+            rows_use = {a: [r for r in prog["rows"][a] if r[0] <= valid_up_to + 1e-9] for a in ("pan", "tilt")}
+            mdl.speed_scale, mdl.speed_scale_axis, mdl.intercept_axis = copy.deepcopy(tables0)
+            if all(rows_use.values()):
+                store_zoom_rows(mdl, rows_use, source)
+            else:
+                mdl.speed_scale, mdl.speed_scale_axis, mdl.intercept_axis = [[1.0, 1.0]], {}, {}
+            if prog["zoom_fit"]:
+                mdl.zoom = ZoomFit(**prog["zoom_fit"])
+            complete = not levels_left()
+            reason = None if complete else self._zoom_incomplete_reason(tried, failure)
+            mdl.notes["zoom_table"] = {"complete": complete, "valid_up_to": valid_up_to,
+                                       "missing": levels_left(), "reason": reason, "levels": sorted(prog["done"]),
+                                       "measured_utc": utc_now()}
+            mdl.take_measured_zoom()
+            used_spots = [t for t in tried if t.get("levels_done")]
+            if used_spots:
+                spot0 = used_spots[0]
+                mdl.notes["zoom_spot"] = {"keyframe": spot0["id"], "pose": [spot0["pan"], spot0["tilt"]],
+                                          "measure_pose": spot0.get("measure_pose"), "measured_utc": utc_now(),
+                                          "spots": {str(t["id"]): t["levels_done"] for t in used_spots}}
+            mdl.save(self.data / "calibration.yaml")
+            return complete, valid_up_to, reason, used_spots
+
+        if self.cfg.skip_zoom and levels_left():
+            failure = ZOOM_LEFT_OUT
+            _, valid_up_to, reason, used_spots = store_table()
+            prog["complete"], prog["incomplete"] = False, True
+            save()
+            write_json(self.rep / "zoom.json", {"spots": tried, "result": None, "complete": False, "reason": reason,
+                                                "levels_done": prog["done"], "levels_left": levels_left()})
+            return {"complete": False, "valid_up_to": valid_up_to, "levels_missing": levels_left(), "reason": reason,
+                    "left_out": True, "spots_used": [t["id"] for t in used_spots]}
+
+        recovered: dict[str, Any] = {}
+
+        @contextmanager
+        def extra_rows_are_optional() -> Iterator[None]:
+            """Whatever ends an extra row must not cost the complete table."""
+            try:
+                yield
+            except Exception as exc:  # noqa: BLE001 - the camera was stopped
+                if not (extra and extra[-1].get("error") == EXTRA_NOT_FINISHED):
+                    raise
+                extra[-1]["error"] = describe_exception(exc)
+                for t in tried:
+                    if t.get("status") == "in_use":
+                        t["status"] = "used"
+                save()
+                recovered.update(self._recover_before_retry("zoom"))
+
+        with extra_rows_are_optional(), \
+                LookSession.for_model(self.rig.driver, self.rig.frames, name="setup-zoom", clock=self.rig.clock,
+                                      model=mdl,
+                                      home_fn=lambda s: return_from(s, m, mdl, ctx.get("start_pose"), ctx["here"])) as s:
             zoom_to_stop(s, -1)
-            loc0 = localize(m, s.aligner, s.settled_or_new().image)
-            if loc0.success:
-                ctx["start_pose"] = (loc0.pan, loc0.tilt)
+            ctx["here"] = known_pose(s, m, home_pose, where="zoom:start")
+            if ctx["here"]:
+                ctx["start_pose"] = ctx["here"]
             if prog["zoom_fit"]:
                 mdl.zoom = ZoomFit(**prog["zoom_fit"])
             current: dict[str, Any] | None = None
-            while levels_left():
+            while levels := next_levels():
+                jump = not levels_left()
+                if jump and not extra:
+                    store_table()
+                if jump:
+                    store_zoom_rows(mdl, prog["rows"], source)  # after a pause the loaded model lacks them
+                if jump and current is None and not any(t.get("status") == "in_use" for t in tried):
+                    break  # not worth another spot: the table is complete without it
                 if current is None:
                     # the spot in use before a pause first, then the rule's order
                     resume = [t for t in tried if t.get("status") == "in_use"]
                     used = {t["id"] for t in tried if t.get("status") != "in_use"}
                     cands = ([sp for sp in spots if sp["id"] == resume[0]["id"]] if resume else []) + \
                             [sp for sp in spots if sp["id"] not in used and not (resume and sp["id"] == resume[0]["id"])]
+                    if row_to_repeat():  # at its own spot or not at all
+                        cands = cands[:1]
                     for spot in cands:
                         if failed_spots() >= ZOOM_SPOT_TRIES or len(used) >= ZOOM_SPOT_VISITS:
                             break
@@ -1013,12 +1203,14 @@ class SetupRunner:
                             entry = {k: spot[k] for k in ("id", "pan", "tilt", "score", "centre_features", "spot_score",
                                                           "near_horizon")}
                             tried.append(entry)
-                        pose = zoom_measure_pose(spot, top, bottom)
+                        pose = zoom_measure_pose(spot, top, bottom, zoom_margin_after_a_stop(mdl)
+                                                 if "driven_to_again" in entry else ZOOM_TILT_STOP_MARGIN_DEG)
                         entry["measure_pose"] = list(pose)
                         entry["tilt_top"] = top
                         entry["tilt_bottom"] = bottom
                         entry["tilt_first"] = zoom_tilt_first(pose[1], top, bottom)
-                        g = goto_pose(s, m, mdl, pose)
+                        g = goto_pose(s, m, mdl, pose, current=known_pose(s, m, ctx["here"], where="zoom:spot"))
+                        ctx["here"] = g.get("pose_after")
                         entry["goto_error_fov"] = g.get("final_error_fov")
                         if g.get("error"):
                             entry.update(status="goto_failed", error=f"goto: {g['error']}")
@@ -1034,6 +1226,11 @@ class SetupRunner:
                             continue
                         entry["status"] = "in_use"
                         current = entry
+                        save()
+                        break
+                    if current is None and row_to_repeat():
+                        extra[-1]["error"] = f"{resume[0]['driven_to_again']['error']}, and the spot could not be used again"
+                        resume[0]["status"] = "used"  # the table comes from there
                         save()
                         break
                     if current is None:
@@ -1068,13 +1265,18 @@ class SetupRunner:
                     measured_here += 1
                     return False
 
+                straight = copy.deepcopy(mdl) if jump else None  # what the table says there without the row
+                if jump and not row_to_repeat():
+                    extra.append({"target": levels[0], "done": False, "error": EXTRA_NOT_FINISHED})
+                    save()
                 try:
-                    mid = measure_zoom_speeds(s, mdl, levels=tuple(levels_left()), rows=prog["rows"], source=source,
+                    mid = measure_zoom_speeds(s, mdl, levels=tuple(levels), rows=prog["rows"], source=source,
                                               stop_on_failure=True, before_level=counting_before,
+                                              fine_check=False if jump else None,
                                               tilt_first=current.get("tilt_first", -1))
                 except NotSettled as exc:
                     mid = {"levels": [], "rows": prog["rows"], "done": [], "paused": False,
-                           "failed_level": levels_left()[0], "error": describe_exception(exc)}
+                           "failed_level": levels[0], "error": describe_exception(exc)}
                     s.settle_strict = False
                     zoom_to_stop(s, -1)
                     s.settle_strict = True
@@ -1084,26 +1286,53 @@ class SetupRunner:
                     lv["spot"] = current["id"]
                 prog["levels"].extend(mid["levels"])
                 prog["rows"] = mid["rows"]
+                error = mid.get("error") or next((lv.get("error") for lv in reversed(mid["levels"]) if lv.get("failed")), None)
+                if jump:
+                    if mid["paused"]:
+                        extra.pop()
+                    else:
+                        entry = extra[-1]
+                        entry.update(done=bool(mid["done"]), error=error)
+                        if mid["done"] and mid["levels"]:
+                            entry["reached"] = mid["levels"][-1].get("same_zoom_as") or mid["levels"][-1]["reached"]
+                            entry["as_expected"] = same_pulses(straight, mdl, entry["reached"])
+                        elif ran_into_stop(error, current["measure_pose"][1], top, bottom) and "driven_to_again" not in current:
+                            # as a planned level below: once more, further from the stop
+                            current["driven_to_again"] = {"level": levels[0], "error": error}
+                            entry["error"] = EXTRA_NOT_FINISHED
+                            current = None
+                    save()
+                    if mid["paused"]:
+                        paused = True
+                        break
+                    continue
                 prog["done"].extend(mid["done"])
                 current.setdefault("levels_done", []).extend(mid["done"])
                 current["measured"] = bool(current["levels_done"])  # for older zoom.json readers
                 save()
                 if mid["failed_level"] is not None:
-                    current.update(status="level_failed", failed_level=mid["failed_level"],
-                                   error=mid.get("error") or next((lv.get("error") for lv in reversed(mid["levels"])
-                                                                   if lv.get("failed")), None))
+                    if ran_into_stop(error, current["measure_pose"][1], top, bottom) and "driven_to_again" not in current:
+                        # the measurement creeps a little with every level, at last into a stop
+                        # a few degrees away. The spot is good: drive there again, further from
+                        # the stop, and repeat the level, once. A stop that really is in the way ends it the second time
+                        current["driven_to_again"] = {"level": mid["failed_level"], "error": error}
+                    else:
+                        current.update(status="level_failed", failed_level=mid["failed_level"], error=error)
                     current = None
                     save()
                     continue
                 if mid["paused"]:
                     paused = True
                     break
-            if current is not None and not paused and not levels_left():
-                current["status"] = "used"
+            if not paused and not levels_left():
+                for t in tried:  # also the spot of an earlier run, if --skip-zoom left further rows out
+                    if t.get("status") == "in_use":
+                        t["status"] = "used"
         hr = s.home_result or {}
         fc = hr.get("final_check") or {}
         home_ok = within_return_tolerance(fc, hr.get("tolerance_px") or return_tolerance_px(None))
-        complete = not levels_left()
+        if recovered:
+            fc, home_ok = recovered.get("final_check") or {}, bool(recovered.get("ok"))
         if paused:
             write_json(self.rep / "zoom.json", {"spots": tried, "result": None, "levels_done": prog["done"],
                                                 "levels_left": levels_left(), "return_home_final": fc,
@@ -1111,37 +1340,10 @@ class SetupRunner:
             save()
             raise Paused(f"zoom: time budget used up after {len(prog['done'])} of {len(ZOOM_SPEED_LEVELS)} levels "
                          "(the next run continues at the next level)")
-        # the table holds the levels measured from the lowest one up, without a gap: across
-        # a missing level it would interpolate what was never measured
-        reached = {lv["target"]: lv.get("same_zoom_as") or lv["reached"] for lv in prog["levels"] if not lv.get("failed")}
-        lead: list[float] = []
-        for lv in sorted(ZOOM_SPEED_LEVELS):
-            if lv not in prog["done"]:
-                break
-            lead.append(lv)
-        valid_up_to = max([reached[lv] for lv in lead if lv in reached], default=1.0)
-        rows_use = {a: [r for r in prog["rows"][a] if r[0] <= valid_up_to + 1e-9] for a in ("pan", "tilt")}
-        mdl.speed_scale, mdl.speed_scale_axis, mdl.intercept_axis = tables0
-        if all(rows_use.values()):
-            store_zoom_rows(mdl, rows_use, source)
-        else:
-            mdl.speed_scale, mdl.speed_scale_axis, mdl.intercept_axis = [[1.0, 1.0]], {}, {}
-        if prog["zoom_fit"]:
-            mdl.zoom = ZoomFit(**prog["zoom_fit"])
-        reason = None if complete else self._zoom_incomplete_reason(tried, failure)
-        mdl.notes["zoom_table"] = {"complete": complete, "valid_up_to": valid_up_to,
-                                   "missing": levels_left(), "reason": reason, "levels": sorted(prog["done"]),
-                                   "measured_utc": utc_now()}
-        used_spots = [t for t in tried if t.get("levels_done")]
-        if used_spots:
-            spot0 = used_spots[0]
-            mdl.notes["zoom_spot"] = {"keyframe": spot0["id"], "pose": [spot0["pan"], spot0["tilt"]],
-                                      "measure_pose": spot0.get("measure_pose"), "measured_utc": utc_now(),
-                                      "spots": {str(t["id"]): t["levels_done"] for t in used_spots}}
-        mdl.save(self.data / "calibration.yaml")
+        complete, valid_up_to, reason, used_spots = store_table()
         zf = ZoomFit(**prog["zoom_fit"]) if prog["zoom_fit"] else None
         result = {"fit": prog["zoom_details"], "mid": {"ok": complete, "levels": prog["levels"], "rows": prog["rows"]},
-                  "zoom_max": zf.zoom_max if zf else None, "rate_in": zf.rate_in if zf else None,
+                  "zoom_max": mdl.zoom.zoom_max if zf else None, "rate_in": zf.rate_in if zf else None,
                   "rate_out": zf.rate_out if zf else None}
         res = {"spots": tried, "result": result, "complete": complete, "valid_up_to": valid_up_to,
                "levels_done": prog["done"], "levels_left": levels_left(), "reason": reason,
@@ -1171,6 +1373,8 @@ class SetupRunner:
     @staticmethod
     def _zoom_incomplete_reason(tried: list[dict[str, Any]], failure: str | None) -> str:
         """Why the zoom table is incomplete, from the spots tried."""
+        if failure == ZOOM_LEFT_OUT:
+            return failure
         uns = [t for t in tried if t.get("status") == "unsteady"]
         bad = [t for t in tried if t.get("status") == "level_failed"]
         nogo = [t for t in tried if t.get("status") == "goto_failed"]
@@ -1202,9 +1406,10 @@ class SetupRunner:
         if img_path.exists():
             img = cv2.imread(str(img_path))
             if img is not None:
+                from image_guided_ptz.stages.setup_drive import look_near
                 from image_guided_ptz.vision.align import FeatureAligner
 
-                loc = localize(m, FeatureAligner(), img)
+                loc = look_near(m, FeatureAligner(), img, (0.0, mdl.tilt_offset_deg))  # the map begins at this view
                 if loc.success:
                     return (loc.pan, loc.tilt), "localized bring-up start frame"
         return (0.0, mdl.tilt_offset_deg), "map origin (seed row at the start view)"
@@ -1221,24 +1426,26 @@ class SetupRunner:
     # 7
     def stage_selfcheck(self) -> dict[str, Any]:
         from image_guided_ptz.control import move_by, zoom_to_stop
-        from image_guided_ptz.stages.goto import goto_pose, map_return_home
+        from image_guided_ptz.stages.goto import goto_pose
+        from image_guided_ptz.stages.setup_drive import LookSession, known_pose, return_from
 
         mdl, m = self.model(), self.map()
         home_pose = tuple((self.state["stages"].get("home") or {}).get("summary", {}).get("home_pose") or (0.0, 0.0))
         targets = selfcheck_targets(m, home_pose, self.cfg.selfcheck_targets)
         rng = random.Random(self.cfg.seed)
-        ctx: dict[str, Any] = {"start_pose": home_pose}
+        ctx: dict[str, Any] = {"start_pose": home_pose, "here": None}  # here: where the camera looks, if known
         results: list[dict[str, Any]] = []
         reloc: dict[str, Any] = {}
-        with Session(self.rig.driver, self.rig.frames, name="setup-selfcheck", clock=self.rig.clock,
-                     settle_s=self._settle(mdl),
-                     home_fn=lambda s: map_return_home(s, m, mdl, ctx.get("start_pose"))) as s:
+        with LookSession.for_model(self.rig.driver, self.rig.frames, name="setup-selfcheck", clock=self.rig.clock,
+                                   model=mdl,
+                                   home_fn=lambda s: return_from(s, m, mdl, ctx.get("start_pose"), ctx["here"])) as s:
             zoom_to_stop(s, -1)
-            loc0 = localize(m, s.aligner, s.settled_or_new().image)
-            if loc0.success:
-                ctx["start_pose"] = (loc0.pan, loc0.tilt)
+            ctx["here"] = known_pose(s, m, home_pose, where="selfcheck:start")
+            if ctx["here"]:
+                ctx["start_pose"] = ctx["here"]
             for t in targets:
-                g = goto_pose(s, m, mdl, tuple(t["pose"]))
+                g = goto_pose(s, m, mdl, tuple(t["pose"]), current=known_pose(s, m, ctx["here"], where="selfcheck:from"))
+                ctx["here"] = g.get("pose_after")
                 ok = bool(g.get("final_error_fov") is not None and g["final_error_fov"] <= GOTO_MAX_ERROR_FOV)
                 results.append({**t, "ok": ok, "final_error_fov": g.get("final_error_fov"),
                                 "final_error_deg": g.get("final_error_deg"), "legs": len(g.get("legs") or []),
@@ -1246,15 +1453,16 @@ class SetupRunner:
             # relocalization from a random pose: a blind move (dead reckoning only), then global relocalization
             kf = rng.choice(m.keyframes)
             want = (kf.pan + rng.uniform(-0.3, 0.3) * m.hfov(), kf.tilt + rng.uniform(-0.3, 0.3) * m.vfov())
-            fr = s.settled_or_new()
-            here = localize(m, s.aligner, fr.image)
-            if here.success:
-                move_by(s, mdl, geo.wrap_deg(want[0] - here.pan), want[1] - here.tilt, label="selfcheck:random",
-                        tilt_deg=here.tilt)
+            here = known_pose(s, m, ctx["here"], where="selfcheck:random")
+            if here:
+                ctx["here"] = None  # the end of the blind move is for the whole map to find
+                move_by(s, mdl, geo.wrap_deg(want[0] - here[0]), want[1] - here[1], label="selfcheck:random",
+                        tilt_deg=here[1])
                 rl = localize(m, s.aligner, s.settled_or_new().image)
                 reloc = {"seed": self.cfg.seed, "keyframe": kf.id, "wanted_pose": list(want), **rl.to_dict(),
                          "ok": bool(rl.success and (rl.inliers or 0) >= RELOC_MIN_INLIERS)}
                 if rl.success:
+                    ctx["here"] = (rl.pan, rl.tilt)
                     s.pose_estimate = None
             else:
                 reloc = {"seed": self.cfg.seed, "ok": False, "error": "start of the random move did not localize"}
@@ -1279,7 +1487,7 @@ class SetupRunner:
         ok = within_return_tolerance(fc, tol)
         return {"ok": ok, "final_check": fc, "tolerance_px": tol, "error": (rep.get("summary") or {}).get("error")}
 
-    def _recover_before_retry(self, stage: str) -> None:
+    def _recover_before_retry(self, stage: str) -> dict[str, Any]:
         """Back to the start view of the failed attempt before the retry
         (real camera: the retry started where the failure had left the camera -
         zoomed onto a near object swinging in the wind - and could not even begin). Recovery session:
@@ -1300,6 +1508,7 @@ class SetupRunner:
             note = {"stage": stage, "ok": False, "error": describe_exception(exc)}
         self.state.setdefault("recoveries", []).append(note)
         save_state(self.data, self.state)
+        return note
 
     # driver
     def run(self) -> dict[str, Any]:
@@ -1310,6 +1519,9 @@ class SetupRunner:
         self.state.setdefault("config", {k: (str(v) if isinstance(v, Path) else v) for k, v in cfg.__dict__.items()
                                          if k not in ("argv",)})
         save_state(self.data, self.state)
+        hold = FocusHold(self.data)
+        if hold.active:  # a program that was killed at a place left the lens at its focus
+            hold.give_back(self.rig)
         if not cfg.new_home:
             ref, source = home_reference_image(self.data, cfg.home_reference)
             if ref is not None:
@@ -1531,7 +1743,10 @@ def render_report(state: dict[str, Any], cfg: SetupConfig) -> str:
                          f"(score {_f(a['score'], 0)}; view `anchor_{i}` in home.json)")
         lines.append("")
     zm = (stg.get("zoom") or {}).get("summary") or {}
-    if zm:
+    if zm.get("left_out"):
+        lines += ["## Zoom calibration", "", f"- Not measured: {zm.get('reason')}. Zoomed places are blocked until "
+                  "`image-guided-ptz setup --data-dir <folder> --redo-zoom` has measured it.", ""]
+    elif zm:
         sp = zm.get("spot") or {}
         pr = sp.get("probe") or {}
         fc = zm.get("return_home_final") or {}

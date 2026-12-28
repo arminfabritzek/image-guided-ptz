@@ -38,8 +38,9 @@ def test_where_the_centre_of_one_view_is_in_another(a, b, zoom, x, y):
     assert geo.direction_to_pixel(geo.direction(*a), b, FOCAL * zoom, W, H) == pytest.approx((x, y), abs=0.02)
 
 
-SINE_ONLY = pytest.mark.xfail(strict=True, reason="fault in geometry.pose_after_rotation: the roll comes from a sine "
-                                                  "alone; it is too small when looking down and folded back beyond 90 deg")
+SINE_ONLY = pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+    "fault in geometry.pose_after_rotation: the roll comes from a sine alone; it is too small when looking down and "
+    "folded back beyond 90 deg"))
 
 
 @pytest.mark.parametrize("tilt, turned", [
