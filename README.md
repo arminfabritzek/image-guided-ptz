@@ -162,7 +162,7 @@ Details: [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-p
 - **Needs OpenCV 5.1 or newer** (`opencv-python-headless>=5.1,<6`); the tests are not run with OpenCV 4.
 - **Simulator tests pass on macOS arm64, Linux arm64 and Linux x86_64.** The badge above stands for Linux;
   every pull request is tested on macOS as well when GitHub has a Mac free, in [its own workflow](https://github.com/arminfabritzek/image-guided-ptz/actions/workflows/macos.yml). Failed tests in 0.4.0, by
-  end-stop model (OpenCV 5.1.0; the row of Linux arm64 is from an earlier state of it):
+  end-stop model (OpenCV 5.1.0; complete runs before the last repair, which changed two test files and no code):
 
   | Platform | camera | motor |
   |---|---|---|
@@ -182,6 +182,10 @@ Details: [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-p
 - **Corrections at about 4x zoom can take longer** on a camera that does not turn slower when zoomed in: its tilt speed
   is measured only roughly there. Seen in the simulator only.
 - **Setup takes 40-80 minutes** of camera time; the zoom part measures one level per chunk.
+- **`fill_gaps` can start towards the next gap from an old position** when its last step moved the camera. It may then
+  lose the position or measure its drives wrong; in the simulator it always came home. Only with learning switched on.
+- **After following, the way home can end slightly zoomed in** (up to about 1.05x), when the zoom was estimated that low.
+- **Going back to 0.3.0 loses the focus of the places** as soon as 0.3.0 saves a place. Keep a copy of the data folder.
 - **The map stays as the setup made it, unless you switch learning on.** It survived one night and a change of
   light, not seasons. Learning adds little and does not bridge the step from autumn to snow: then make a new setup.
   Repetitive structure (railings, fences) can misplace single keyframes.

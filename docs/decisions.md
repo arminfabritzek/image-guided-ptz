@@ -1673,6 +1673,22 @@ the largest zoom, wide and zoomed places, a patrol, Stop, and the way home. All 
 
 Not run there: a complete new setup, the focus of a place, map learning, `fill_gaps`, and anything at night.
 
+## Open after the last review of 0.4.0
+
+Nothing here moves the camera without an end or reports a wrong arrival. Repairs change `src/` and need a new campaign.
+
+- `fill_gaps` (`stages/gaps.py`, `_visit`): when the last step of a gap ends the visit, the camera has moved, but the last known
+  position is still the one before. In the simulator the next gap then started 8 to 11 deg wrong in most runs, once the
+  position was lost, and the drive factor for tilt down was learned as 1.116 instead of 0.978.
+- `go_home_from` (`stages/places.py`): no zoom-out is sent when the estimate is 1.05x or less. A true 1.05x stayed; from 1.07x on
+  it was corrected.
+- 0.3.0 opens a data folder of 0.4.0, but saving a place there drops the focus, and by its code also the learned view, of all
+  places. It does not know that 0.4.0 may have left the autofocus switched off after a crash.
+- `PlaceController.close()` sends its Stop last, after the learning and the autofocus. Every action stops its own pulses.
+- `calibration.yaml` and `map.json` are written in place; a power cut in that moment can damage them. Older than 0.4.0.
+- The campaign has no case for map learning, `fill_gaps`, the focus of a place or the way home after following, and
+  `tools/faults.py` puts no fault into those files. Their own tests cover them: of 12 faults put in by hand, 10 were found.
+
 ## 0.4.0: a learning test stood on its limit
 
 `test_place_and_home_get_further_pictures_and_do_not_drift` was green on every real machine and red with the arithmetic of
