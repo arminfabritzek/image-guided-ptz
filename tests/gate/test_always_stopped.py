@@ -33,7 +33,7 @@ def _stops(rig, monkeypatch):
 # ------------------------------------------------------------------ Stop
 def test_following_sends_a_stop_when_the_target_is_lost(tmp_path, monkeypatch):
     rig, model = _setup()
-    target = SimTarget(rig, lambda t: (10.0, -8.0), 2.5, visible=lambda t: t < 12.0)
+    target = SimTarget(rig, lambda t: (15.0, -8.0), 2.5, visible=lambda t: t < 12.0)
     with Session(rig.driver, rig.frames, name="t", clock=rig.clock, out_dir=tmp_path, install_signals=False,
                  return_home=False) as s:
         state = FollowState(zoom=1.0, tilt=rig.sim_camera.true_pose()[1], zoom_max=4.0)

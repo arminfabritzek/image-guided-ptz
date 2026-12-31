@@ -138,6 +138,16 @@ One call to `follow()` per analysed frame; it never blocks. What the caller know
   sizes its pulses by the zoom and does not check it. After somebody else moved the camera call
   `forget_pose()` instead.
 
+How it steers, box by box:
+
+1. If the target is too small and its whole box would stay inside the picture after zooming in, it zooms in. The
+   target need not be centred for that. A target that moves needs more room, by how fast it went lately.
+2. Else, if the centre of the box is outside the calm zone (0.2 of the picture per axis), it turns until the box is
+   within 0.04 of the centre. Inside the calm zone it does nothing.
+3. After every pulse it measures in the picture how far the camera turned, and sizes the next one by that.
+
+With several boxes in one frame pass the one that `nearest_box()` names, not the one with the best score.
+
 `FollowConfig(lead=True)` aims ahead of a target that moves steadily. It is off: targets that hop, as small animals
 mostly do, then have the wanted size less often (docs/decisions.md, "following moving targets").
 

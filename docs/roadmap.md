@@ -25,7 +25,7 @@ ended with an incomplete zoom table before the fix and 1 after it. That one lack
 3.8x: no short pulse could be matched there and the small scene had no further measuring spot. In the campaign of
 0.4.0 (docs/campaign/0.4.0.md) the table was full in 50 and 48 of 50 setups (end-stop model camera and motor) and in 17
 and 16 of 17 on another processor or number of threads; 0.3.0 had 50, 49, 17 and 17 (docs/decisions.md, "the campaign
-next to the released 0.3.0").
+next to the released 0.3.0"). 0.5.0 (docs/campaign/0.5.0.md) has the numbers of 0.4.0.
 
 ## Target following: next steps
 
@@ -42,7 +42,10 @@ with a state of 0.4.0 (`97ba99f`, December 2026). Open:
   with frame latency and coast.
 - Leading a moving target, the known start and the faster way home are built
   (docs/decisions.md, "After 0.3.0: following moving targets") and need such numbers, too.
-- Not built: a search after a loss. Measured there; it brought nothing.
+- Not built: a search after a loss. Measured there; it brought nothing. Following only zooms out once.
+- The calm zone, the learned turn and the early zoom (docs/decisions.md, "After 0.4.0: following keeps the camera calm")
+  were made after a recording of a real camera. They ran there with a thing that stands still and a jumping box, and with
+  simulated targets that sit, walk and leave; real animals or people are open.
 
 ## Finer measuring where the speed jumps, a focus per place
 

@@ -81,7 +81,8 @@ def test_a_pulse_into_the_end_of_the_zoom_teaches_nothing(tmp_path):
     rig, model = _setup(zoom_max=3.7, start_zoom=3.55)
     model.zoom.rate_out = model.zoom.rate_in = rig.sim_camera.params.zoom_rate
     tgt = SimTarget(rig, lambda t: rig.sim_camera.true_pose()[:2], 0.6, visible=lambda t: t < 15.0)
-    _, f, intents = _follow(rig, model, tgt, tmp_path, zoom=3.55)
+    cfg = FollowConfig(widen_after=9.0)  # the zoom out after the last box is another pulse, and does teach
+    _, f, intents = _follow(rig, model, tgt, tmp_path, cfg=cfg, zoom=3.55)
     assert any(e["zoom"] for e in intents)
     assert f.state.zoom_gain == 1.0
 

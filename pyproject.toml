@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "image-guided-ptz"
-version = "0.4.0"
+version = "0.5.0"
 description = "Drive cheap PTZ cameras to named places, on patrol or after a target, steered only by the camera image"
 readme = "README.md"
 requires-python = ">=3.12"

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.0 (December 2026)
+
+Everything marked with (*) changes how a camera moves. It ran on the simulator, and on 30 December 2026 on one real camera
+that followed a thing that stands still, with a box made to jump like one of a real detector: 60 s with the code before
+and 60 s with this one. Corrections before the first zoom 6 -> 0, first zoom after 14.7 s -> 0.7 s, changes of direction
+18 -> 0. On 31 December the same camera followed simulated targets that sit, walk, stand side by side and leave: the
+camera and its pictures were real, the target was a box on a stored path. **No real animal or person was followed with this
+version yet.** Maps, places and calibrations of 0.4.0 stay as they are.
+
+Changed: following keeps the camera calm
+- (*) Two zones around the centre. Nothing is corrected while the target is within `FollowConfig.calm_zone` (0.2 of
+  the frame per axis, new); a correction then goes on to within `dead_zone` (0.04, as before). A detector whose box
+  jumps on a still target, or between two targets that are both in this zone, no longer moves the camera.
+- (*) It zooms in as soon as the whole box stays inside the picture for it, centred or not. Before, the zoom
+  waited until the target was within 0.04 of the centre.
+- (*) It learns from the picture how far a pulse turns the camera at this zoom (`TURN_GAIN_LIMITS`), and keeps that
+  until the program ends. Before, a camera that is faster there than its calibration swung past the target for minutes.
+- (*) Once the target has its size, the zoom moves again only when the area is off by a factor of e (`zoom_calm_ln`).
+- (*) A target that walks faster than the zoomed camera turns is followed from further out, and one long pulse (up to
+  `max_slow_pulse_ms`, 2 s) replaces several short ones where the zoom makes the camera slow.
+- (*) Nothing seen for 4 of the 10 seconds after zooming in: it zooms out once before it gives up (`widen_after`), and
+  looks once more. `target_given_up` then comes a few seconds later than `lost_timeout_s`.
+- `nearest_box(boxes, frame_shape)`: which of several boxes is nearest to the target followed so far, with the
+  camera's own movement taken into account. It does not tell one target from another.
+- `calm_zone=0.04, zoom_calm_ln=0.28, widen_after=1.0` come close to the old behaviour. The learned turn and the
+  early zoom stay.
+
 ## 0.4.0 (December 2026)
 
 Everything marked with (*) changes how a camera moves and is **not tested one by one on a real camera**, only on

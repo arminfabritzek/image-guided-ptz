@@ -1,5 +1,5 @@
 {
- "src": "cf98428531a8c8620fdd32699083b00a2216e9723f686de53bba39994ad8c4af",
+ "src": "c03dc70d2fc1ee68d1c06e442ed63af772e5eea541a02a944bcc8dbc880ddb2f",
  "cases": "1ae66e3272e27a064f13fb3e04d8851f76a5ec2c352065f0c49593dd09af88bc",
  "runs": {
   "demo/camera/other processors": 67,
@@ -56,11 +56,10 @@
    "model": "camera",
    "group": "other processors",
    "statement": "hit",
-   "k": 64,
+   "k": 65,
    "n": 67,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99,102,105,108,111,114,117,120,123,126,129,132,135,138,141,144,147,150,153,156,159,162,165,168,171,174,177,180,183,186,189,192,195,198",
    "failed": [
-    75,
     96,
     45
    ]
@@ -85,11 +84,10 @@
    "model": "motor",
    "group": "other processors",
    "statement": "hit",
-   "k": 64,
+   "k": 65,
    "n": 67,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99,102,105,108,111,114,117,120,123,126,129,132,135,138,141,144,147,150,153,156,159,162,165,168,171,174,177,180,183,186,189,192,195,198",
    "failed": [
-    75,
     96,
     45
    ]
@@ -629,7 +627,7 @@
    "model": "camera",
    "group": "normal",
    "statement": "drawn spots in the middle, zoomed (3 % of the width)",
-   "k": 25,
+   "k": 28,
    "n": 40,
    "seeds": "0-39",
    "failed": [
@@ -639,15 +637,12 @@
     8,
     9,
     10,
-    12,
+    13,
+    14,
     16,
-    30,
-    31,
+    19,
     32,
-    33,
-    35,
-    37,
-    38
+    35
    ]
   },
   {
@@ -677,10 +672,10 @@
    "n": 40,
    "seeds": "0-39",
    "failed": [
+    7,
     11,
     13,
     16,
-    17,
     26,
     28,
     34,
@@ -702,9 +697,9 @@
     9,
     11,
     13,
+    14,
     28,
     29,
-    31,
     32,
     35,
     39
@@ -745,14 +740,12 @@
    "model": "camera",
    "group": "other processors",
    "statement": "drawn spots in the middle, zoomed (3 % of the width)",
-   "k": 10,
+   "k": 12,
    "n": 14,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
    "failed": [
     9,
-    30,
-    12,
-    33
+    12
    ]
   },
   {
@@ -776,8 +769,8 @@
    "n": 14,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
    "failed": [
-    39,
-    24
+    30,
+    39
    ]
   },
   {
@@ -829,7 +822,7 @@
    "model": "motor",
    "group": "normal",
    "statement": "drawn spots in the middle, zoomed (3 % of the width)",
-   "k": 25,
+   "k": 28,
    "n": 40,
    "seeds": "0-39",
    "failed": [
@@ -839,15 +832,12 @@
     8,
     9,
     10,
-    12,
+    13,
+    14,
     16,
-    30,
-    31,
+    19,
     32,
-    33,
-    35,
-    37,
-    38
+    35
    ]
   },
   {
@@ -877,10 +867,10 @@
    "n": 40,
    "seeds": "0-39",
    "failed": [
+    7,
     11,
     13,
     16,
-    17,
     26,
     28,
     34,
@@ -902,9 +892,9 @@
     9,
     11,
     13,
+    14,
     28,
     29,
-    31,
     32,
     35,
     39
@@ -945,14 +935,12 @@
    "model": "motor",
    "group": "other processors",
    "statement": "drawn spots in the middle, zoomed (3 % of the width)",
-   "k": 10,
+   "k": 12,
    "n": 14,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
    "failed": [
     9,
-    30,
-    12,
-    33
+    12
    ]
   },
   {
@@ -976,8 +964,8 @@
    "n": 14,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39",
    "failed": [
-    39,
-    24
+    30,
+    39
    ]
   },
   {
@@ -1139,11 +1127,12 @@
    "model": "motor",
    "group": "normal",
    "statement": "PASS",
-   "k": 49,
+   "k": 48,
    "n": 50,
    "seeds": "0-49",
    "failed": [
-    11
+    8,
+    35
    ]
   },
   {
@@ -1161,11 +1150,12 @@
    "model": "motor",
    "group": "normal",
    "statement": "zoom table full",
-   "k": 49,
+   "k": 48,
    "n": 50,
    "seeds": "0-49",
    "failed": [
-    11
+    8,
+    35
    ]
   },
   {
@@ -1173,44 +1163,49 @@
    "model": "motor",
    "group": "other processors",
    "statement": "PASS",
-   "k": 17,
+   "k": 16,
    "n": 17,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
-   "failed": []
+   "failed": [
+    9
+   ]
   },
   {
    "case": "setup",
    "model": "motor",
    "group": "other processors",
    "statement": "map finished",
-   "k": 17,
+   "k": 16,
    "n": 17,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
-   "failed": []
+   "failed": [
+    9
+   ]
   },
   {
    "case": "setup",
    "model": "motor",
    "group": "other processors",
    "statement": "zoom table full",
-   "k": 17,
+   "k": 16,
    "n": 17,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
-   "failed": []
+   "failed": [
+    9
+   ]
   },
   {
    "case": "spots",
    "model": "camera",
    "group": "normal",
    "statement": "a map has two zoom spots",
-   "k": 46,
+   "k": 47,
    "n": 50,
    "seeds": "0-49",
    "failed": [
     0,
-    27,
-    39,
-    43
+    17,
+    18
    ]
   },
   {
@@ -1218,9 +1213,9 @@
    "model": "camera",
    "group": "normal",
    "statement": "the bad spot is not used",
-   "k": 46,
-   "n": 46,
-   "seeds": "1-26,28-38,40-42,44-49",
+   "k": 47,
+   "n": 47,
+   "seeds": "1-16,19-49",
    "failed": []
   },
   {
@@ -1228,21 +1223,23 @@
    "model": "camera",
    "group": "normal",
    "statement": "the next spot completes the table",
-   "k": 46,
-   "n": 46,
-   "seeds": "1-26,28-38,40-42,44-49",
-   "failed": []
+   "k": 45,
+   "n": 47,
+   "seeds": "1-16,19-49",
+   "failed": [
+    5,
+    11
+   ]
   },
   {
    "case": "spots",
    "model": "camera",
    "group": "other processors",
    "statement": "a map has two zoom spots",
-   "k": 15,
+   "k": 16,
    "n": 17,
    "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
    "failed": [
-    27,
     0
    ]
   },
@@ -1251,9 +1248,9 @@
    "model": "camera",
    "group": "other processors",
    "statement": "the bad spot is not used",
-   "k": 15,
-   "n": 15,
-   "seeds": "3,6,9,12,15,18,21,24,30,33,36,39,42,45,48",
+   "k": 16,
+   "n": 16,
+   "seeds": "3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
    "failed": []
   },
   {
@@ -1262,23 +1259,23 @@
    "group": "other processors",
    "statement": "the next spot completes the table",
    "k": 15,
-   "n": 15,
-   "seeds": "3,6,9,12,15,18,21,24,30,33,36,39,42,45,48",
-   "failed": []
+   "n": 16,
+   "seeds": "3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": [
+    24
+   ]
   },
   {
    "case": "spots",
    "model": "motor",
    "group": "normal",
    "statement": "a map has two zoom spots",
-   "k": 46,
+   "k": 48,
    "n": 50,
    "seeds": "0-49",
    "failed": [
-    1,
-    6,
-    14,
-    43
+    34,
+    41
    ]
   },
   {
@@ -1286,9 +1283,9 @@
    "model": "motor",
    "group": "normal",
    "statement": "the bad spot is not used",
-   "k": 46,
-   "n": 46,
-   "seeds": "0,2-5,7-13,15-42,44-49",
+   "k": 48,
+   "n": 48,
+   "seeds": "0-33,35-40,42-49",
    "failed": []
   },
   {
@@ -1296,9 +1293,9 @@
    "model": "motor",
    "group": "normal",
    "statement": "the next spot completes the table",
-   "k": 46,
-   "n": 46,
-   "seeds": "0,2-5,7-13,15-42,44-49",
+   "k": 48,
+   "n": 48,
+   "seeds": "0-33,35-40,42-49",
    "failed": []
   },
   {
@@ -1306,22 +1303,19 @@
    "model": "motor",
    "group": "other processors",
    "statement": "a map has two zoom spots",
-   "k": 15,
-   "n": 17,
-   "seeds": "0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48",
-   "failed": [
-    6,
-    30
-   ]
+   "k": 16,
+   "n": 16,
+   "seeds": "0,3,6,12,15,18,21,24,27,30,33,36,39,42,45,48",
+   "failed": []
   },
   {
    "case": "spots",
    "model": "motor",
    "group": "other processors",
    "statement": "the bad spot is not used",
-   "k": 15,
-   "n": 15,
-   "seeds": "0,3,9,12,15,18,21,24,27,33,36,39,42,45,48",
+   "k": 16,
+   "n": 16,
+   "seeds": "0,3,6,12,15,18,21,24,27,30,33,36,39,42,45,48",
    "failed": []
   },
   {
@@ -1329,9 +1323,9 @@
    "model": "motor",
    "group": "other processors",
    "statement": "the next spot completes the table",
-   "k": 15,
-   "n": 15,
-   "seeds": "0,3,9,12,15,18,21,24,27,33,36,39,42,45,48",
+   "k": 16,
+   "n": 16,
+   "seeds": "0,3,6,12,15,18,21,24,27,30,33,36,39,42,45,48",
    "failed": []
   }
  ],
@@ -1354,7 +1348,7 @@
    "case": "demo",
    "name": "pulses",
    "median": 22.0,
-   "worst": 41.0,
+   "worst": 39.0,
    "least": 18.0
   },
   {
@@ -1416,23 +1410,23 @@
   {
    "case": "follow",
    "name": "pulses",
-   "median": 34.0,
-   "worst": 54.0,
-   "least": 21.0
+   "median": 33.0,
+   "worst": 53.0,
+   "least": 19.0
   },
   {
    "case": "home",
    "name": "home_error_deg",
-   "median": 0.992,
-   "worst": 2.094,
-   "least": 0.113
+   "median": 0.355,
+   "worst": 2.505,
+   "least": 0.083
   },
   {
    "case": "home",
    "name": "home_seconds",
-   "median": 36.973,
-   "worst": 59.504,
-   "least": 22.629
+   "median": 33.724,
+   "worst": 55.454,
+   "least": 16.629
   },
   {
    "case": "home",
@@ -1451,9 +1445,9 @@
   {
    "case": "home",
    "name": "pulses",
-   "median": 56.0,
+   "median": 59.0,
    "worst": 77.0,
-   "least": 45.0
+   "least": 48.0
   },
   {
    "case": "places",
@@ -1472,73 +1466,73 @@
   {
    "case": "places",
    "name": "place_error_deg",
-   "median": 0.581,
-   "worst": 1.407,
-   "least": 0.252
+   "median": 0.621,
+   "worst": 1.327,
+   "least": 0.285
   },
   {
    "case": "places",
    "name": "place_off_wish_deg",
-   "median": 0.91,
-   "worst": 3.068,
-   "least": 0.448
+   "median": 0.83,
+   "worst": 3.547,
+   "least": 0.364
   },
   {
    "case": "places",
    "name": "pulses",
-   "median": 99.0,
-   "worst": 117.0,
-   "least": 88.0
+   "median": 98.0,
+   "worst": 113.0,
+   "least": 85.0
   },
   {
    "case": "places",
    "name": "wide_spot_off_share",
    "median": 0.006,
-   "worst": 0.022,
-   "least": 0.004
+   "worst": 0.021,
+   "least": 0.003
   },
   {
    "case": "places",
    "name": "zoomed_spot_off_share",
-   "median": 0.022,
-   "worst": 0.058,
-   "least": 0.009
+   "median": 0.02,
+   "worst": 0.072,
+   "least": 0.011
   },
   {
    "case": "range",
    "name": "pulses",
-   "median": 77.0,
-   "worst": 87.0,
-   "least": 48.0
+   "median": 81.0,
+   "worst": 91.0,
+   "least": 51.0
   },
   {
    "case": "setup",
    "name": "camera_minutes",
-   "median": 37.154,
-   "worst": 44.049,
-   "least": 26.772
+   "median": 36.625,
+   "worst": 42.406,
+   "least": 19.669
   },
   {
    "case": "setup",
    "name": "pulses",
-   "median": 720.0,
-   "worst": 863.0,
-   "least": 478.0
+   "median": 741.0,
+   "worst": 864.0,
+   "least": 369.0
   },
   {
    "case": "spots",
    "name": "pulses",
-   "median": 679.5,
-   "worst": 773.0,
-   "least": 325.0
+   "median": 710.5,
+   "worst": 798.0,
+   "least": 343.0
   }
  ],
  "reasons": {
   "demo": {
    "place: the drawn spot was lost while centring on it after the zoom, and the camera had moved; place not saved. Try again": 4,
-   "visit Gate: missed: {'success': True, 'dx': -#.################, 'dy': -#.################, 'scale': #.################,": 4,
-   "visit Gate: missed: {'success': True, 'dx': #.###############, 'dy': #.###############, 'scale': #.##############, 'qual": 2,
+   "visit Gate: missed: {'success': True, 'dx': -#.##############, 'dy': -#.################, 'scale': #.################, '": 2,
    "place: the zoom could not be measured in the image (#.## ln of the zoom are open loop, not measured against the wide vie": 2,
+   "visit Gate: missed: {'success': True, 'dx': -#.##############, 'dy': -#.#################, 'scale': #.################, ": 2,
    "place: zoom check failed: the zoomed reference matches the wide view at #.##x, but the camera reached #.##x; place not s": 1
   },
   "drives": {
@@ -1546,70 +1540,30 @@
    "fast drive: off target": 4
   },
   "setup": {
-   "setup: Zoom table incomplete: missing levels #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7. Reason: all # measuring spots visited h": 1
+   "setup: stage home not finished: the start view may be hard to find again (fewer matching details than usual on this map ": 1,
+   "setup: stage zoom not finished": 1,
+   "setup: stage localization not finished": 1,
+   "setup: stage selfcheck not finished": 1,
+   "setup: stage return_home not finished": 1,
+   "home: the start view may be hard to find again (fewer matching details than usual on this map (## inliers per full overl": 1,
+   "setup: Zoom table incomplete: missing levels #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7. Reason: at keyframe ## the zoom level #": 1,
+   "setup: Zoom table incomplete: missing levels #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7, #.#\u00d7. Reason: # measuring spot(s) with an uns": 1
+  },
+  "spots": {
+   "home: the start view may be hard to find again (fewer matching details than usual on this map (## inliers per full overl": 1
   }
  },
  "limits": {
   "demo": {
-   "zoom_stop.still": {
-    "n": 5426,
-    "near": 0,
-    "least": 0.181759
-   },
-   "localize.frames_agree": {
-    "n": 2276,
-    "near": 0,
-    "least": 0.187893
-   },
-   "localize.strong": {
-    "n": 627,
-    "near": 87,
+   "localize.without_learned": {
+    "n": 5613,
+    "near": 604,
     "least": 0.0
    },
-   "drive.shortest_pulse": {
-    "n": 2408,
-    "near": 18,
-    "least": 0.004017
-   },
-   "align.centred": {
-    "n": 14480,
-    "near": 420,
-    "least": 0.000114
-   },
-   "place.zoom_reached": {
-    "n": 7033,
-    "near": 260,
-    "least": 0.00054
-   },
-   "place.step_wide": {
-    "n": 5302,
-    "near": 4,
-    "least": 0.027554
-   },
-   "place.step_wide_way": {
-    "n": 2601,
+   "localize.frames_agree": {
+    "n": 2271,
     "near": 0,
-    "least": 0.486707
-   },
-   "place.step_chain": {
-    "n": 3296,
-    "near": 0,
-    "least": 0.242674
-   },
-   "visit.in_frame": {
-    "n": 1054,
-    "near": 0,
-    "least": 0.993223
-   },
-   "visit.centred": {
-    "n": 527,
-    "near": 0,
-    "least": 0.940621
-   },
-   "visit.zoom": {
-    "n": 527,
-    "near": 6,
-    "least": 0.073292
+    "least": 0.187893
    },
    "drive.end_stop_expected": {
     "n": 10770,
@@ -1617,9 +1571,24 @@
     "least": 0.022594
    },
    "drive.end_stop": {
-    "n": 10704,
+    "n": 10770,
     "near": 86,
     "least": 0.003356
+   },
+   "drive.shortest_pulse": {
+    "n": 2411,
+    "near": 18,
+    "least": 0.004017
+   },
+   "align.sure": {
+    "n": 11327,
+    "near": 630,
+    "least": 0.0
+   },
+   "align.centred": {
+    "n": 14532,
+    "near": 420,
+    "least": 0.000114
    },
    "align.progress": {
     "n": 5182,
@@ -1641,10 +1610,75 @@
     "near": 0,
     "least": 0.653582
    },
+   "place.zoom_reached": {
+    "n": 7100,
+    "near": 261,
+    "least": 0.001112
+   },
+   "place.step_wide": {
+    "n": 5298,
+    "near": 0,
+    "least": 0.132065
+   },
+   "place.step_wide_way": {
+    "n": 2608,
+    "near": 0,
+    "least": 0.217007
+   },
+   "place.step_chain": {
+    "n": 3322,
+    "near": 2,
+    "least": 0.01029
+   },
+   "place.step_chain_way": {
+    "n": 1655,
+    "near": 2,
+    "least": 0.074595
+   },
+   "place.unmeasured": {
+    "n": 418,
+    "near": 0,
+    "least": 0.286089
+   },
+   "zoom_stop.still": {
+    "n": 3411,
+    "near": 0,
+    "least": 0.145678
+   },
+   "zoom.start_centred": {
+    "n": 474,
+    "near": 0,
+    "least": 0.375964
+   },
+   "localize.strong": {
+    "n": 627,
+    "near": 74,
+    "least": 0.0
+   },
+   "place.zoom_is_off": {
+    "n": 527,
+    "near": 22,
+    "least": 0.028315
+   },
+   "visit.in_frame": {
+    "n": 1054,
+    "near": 0,
+    "least": 0.996414
+   },
+   "visit.centred": {
+    "n": 527,
+    "near": 0,
+    "least": 0.9717
+   },
+   "visit.zoom": {
+    "n": 527,
+    "near": 9,
+    "least": 0.026565
+   },
    "align.zoom": {
     "n": 3204,
     "near": 0,
-    "least": 0.931132
+    "least": 0.934461
    },
    "align.zoom_tries": {
     "n": 3204,
@@ -1655,16 +1689,6 @@
     "n": 1540,
     "near": 16,
     "least": 0.027814
-   },
-   "place.step_chain_way": {
-    "n": 1638,
-    "near": 0,
-    "least": 1.042006
-   },
-   "place.unmeasured": {
-    "n": 418,
-    "near": 0,
-    "least": 0.286089
    },
    "align.known_scale": {
     "n": 100,
@@ -1680,6 +1704,16 @@
     "n": 15,
     "near": 0,
     "least": 0.356266
+   },
+   "align.second_look": {
+    "n": 57,
+    "near": 0,
+    "least": 0.269708
+   },
+   "align.second_look_zoom": {
+    "n": 57,
+    "near": 0,
+    "least": 0.272575
    }
   },
   "drives": {
@@ -1694,7 +1728,7 @@
     "least": 0.003293
    },
    "drive.end_stop": {
-    "n": 7028,
+    "n": 7264,
     "near": 24,
     "least": 0.00044
    },
@@ -1703,15 +1737,30 @@
     "near": 28,
     "least": 0.002029
    },
+   "align.sure": {
+    "n": 5988,
+    "near": 86,
+    "least": 0.0
+   },
    "align.centred": {
-    "n": 7278,
+    "n": 7282,
     "near": 282,
     "least": 0.000676
    },
    "align.progress": {
-    "n": 3300,
+    "n": 3304,
     "near": 68,
     "least": 0.000399
+   },
+   "align.second_look": {
+    "n": 52,
+    "near": 0,
+    "least": 0.775083
+   },
+   "align.second_look_zoom": {
+    "n": 52,
+    "near": 0,
+    "least": 0.798164
    },
    "align.zoom": {
     "n": 1608,
@@ -1743,6 +1792,16 @@
     "near": 0,
     "least": 0.666868
    },
+   "localize.without_learned": {
+    "n": 6370,
+    "near": 518,
+    "least": 0.0
+   },
+   "localize.frames_agree": {
+    "n": 1734,
+    "near": 0,
+    "least": 0.573518
+   },
    "localize.strong": {
     "n": 2896,
     "near": 258,
@@ -1762,23 +1821,63 @@
     "n": 1072,
     "near": 94,
     "least": 0.004336
-   },
-   "localize.frames_agree": {
-    "n": 1734,
-    "near": 0,
-    "least": 0.573518
    }
   },
   "home": {
-   "localize.strong": {
-    "n": 558,
-    "near": 16,
+   "zoom_stop.still": {
+    "n": 1254,
+    "near": 0,
+    "least": 0.915592
+   },
+   "zoom.start_centred": {
+    "n": 126,
+    "near": 0,
+    "least": 0.818608
+   },
+   "localize.without_learned": {
+    "n": 2366,
+    "near": 93,
     "least": 0.0
    },
    "localize.frames_agree": {
     "n": 810,
     "near": 0,
     "least": 0.123095
+   },
+   "drive.end_stop_expected": {
+    "n": 5392,
+    "near": 26,
+    "least": 0.021712
+   },
+   "drive.end_stop": {
+    "n": 5392,
+    "near": 15,
+    "least": 0.001991
+   },
+   "localize.strong": {
+    "n": 558,
+    "near": 16,
+    "least": 0.0
+   },
+   "align.sure": {
+    "n": 6344,
+    "near": 86,
+    "least": 0.0
+   },
+   "align.centred": {
+    "n": 8104,
+    "near": 357,
+    "least": 0.000298
+   },
+   "align.progress": {
+    "n": 3421,
+    "near": 110,
+    "least": 0.002578
+   },
+   "align.shortest_pulse": {
+    "n": 2336,
+    "near": 102,
+    "least": 0.00052
    },
    "fast.gain": {
     "n": 1210,
@@ -1795,55 +1894,35 @@
     "near": 49,
     "least": 0.001316
    },
-   "align.centred": {
-    "n": 7662,
-    "near": 352,
-    "least": 0.000298
-   },
-   "home.residual": {
-    "n": 1076,
-    "near": 21,
-    "least": 0.042249
-   },
-   "align.progress": {
-    "n": 3010,
-    "near": 72,
-    "least": 0.006288
-   },
-   "align.shortest_pulse": {
-    "n": 2032,
-    "near": 78,
-    "least": 0.000126
-   },
    "align.stall_expected": {
-    "n": 1312,
+    "n": 1366,
     "near": 0,
     "least": 0.25
    },
    "align.stall_moved": {
-    "n": 1312,
+    "n": 1366,
     "near": 0,
-    "least": 0.447651
+    "least": 0.470375
    },
-   "zoom_stop.still": {
-    "n": 1548,
-    "near": 0,
-    "least": 0.915592
-   },
-   "drive.end_stop_expected": {
-    "n": 5392,
-    "near": 28,
-    "least": 0.021712
-   },
-   "drive.end_stop": {
-    "n": 5282,
-    "near": 7,
-    "least": 0.016237
+   "home.residual": {
+    "n": 1080,
+    "near": 4,
+    "least": 0.056355
    },
    "drive.shortest_pulse": {
-    "n": 788,
-    "near": 18,
-    "least": 0.002382
+    "n": 786,
+    "near": 14,
+    "least": 0.021374
+   },
+   "align.second_look": {
+    "n": 52,
+    "near": 0,
+    "least": 0.775083
+   },
+   "align.second_look_zoom": {
+    "n": 52,
+    "near": 0,
+    "least": 0.798164
    },
    "align.zoom": {
     "n": 1608,
@@ -1854,38 +1933,138 @@
     "n": 1608,
     "near": 804,
     "least": 0.0
+   },
+   "align.stall_twice": {
+    "n": 6,
+    "near": 6,
+    "least": 1.0
+   },
+   "align.stall_at_once": {
+    "n": 6,
+    "near": 0,
+    "least": 0.5
    }
   },
   "places": {
-   "zoom_stop.still": {
-    "n": 1470,
+   "localize.without_learned": {
+    "n": 3908,
+    "near": 172,
+    "least": 0.0
+   },
+   "localize.frames_agree": {
+    "n": 1636,
     "near": 4,
-    "least": 0.06645
+    "least": 0.079956
    },
    "drive.end_stop_expected": {
-    "n": 3934,
-    "near": 98,
-    "least": 0.00241
+    "n": 3930,
+    "near": 96,
+    "least": 0.002839
    },
    "drive.end_stop": {
-    "n": 3656,
-    "near": 28,
-    "least": 0.000907
+    "n": 3930,
+    "near": 36,
+    "least": 0.004374
    },
    "drive.shortest_pulse": {
-    "n": 882,
-    "near": 38,
-    "least": 0.00396
+    "n": 886,
+    "near": 42,
+    "least": 0.002254
+   },
+   "align.sure": {
+    "n": 3774,
+    "near": 20,
+    "least": 0.0
    },
    "align.centred": {
-    "n": 5428,
-    "near": 230,
+    "n": 5398,
+    "near": 244,
     "least": 0.001099
    },
    "align.progress": {
     "n": 2238,
-    "near": 52,
-    "least": 0.001819
+    "near": 44,
+    "least": 0.000898
+   },
+   "align.shortest_pulse": {
+    "n": 1458,
+    "near": 64,
+    "least": 0.006367
+   },
+   "align.stall_expected": {
+    "n": 872,
+    "near": 0,
+    "least": 0.25
+   },
+   "align.stall_moved": {
+    "n": 872,
+    "near": 0,
+    "least": 0.464752
+   },
+   "localize.strong": {
+    "n": 1014,
+    "near": 40,
+    "least": 0.0
+   },
+   "zoom_stop.still": {
+    "n": 782,
+    "near": 0,
+    "least": 0.937221
+   },
+   "zoom.start_centred": {
+    "n": 204,
+    "near": 0,
+    "least": 0.964314
+   },
+   "place.zoom_reached": {
+    "n": 1822,
+    "near": 80,
+    "least": 0.006176
+   },
+   "place.step_wide": {
+    "n": 1970,
+    "near": 0,
+    "least": 0.360285
+   },
+   "place.step_wide_way": {
+    "n": 982,
+    "near": 0,
+    "least": 1.083835
+   },
+   "align.known_scale": {
+    "n": 254,
+    "near": 0,
+    "least": 0.872831
+   },
+   "place.final_zoom": {
+    "n": 274,
+    "near": 0,
+    "least": 0.157831
+   },
+   "place.step_chain": {
+    "n": 200,
+    "near": 0,
+    "least": 0.439457
+   },
+   "place.step_chain_way": {
+    "n": 100,
+    "near": 0,
+    "least": 1.115833
+   },
+   "place.unmeasured": {
+    "n": 50,
+    "near": 0,
+    "least": 1.0
+   },
+   "align.second_look": {
+    "n": 32,
+    "near": 0,
+    "least": 0.908209
+   },
+   "align.second_look_zoom": {
+    "n": 32,
+    "near": 0,
+    "least": 0.892326
    },
    "align.zoom": {
     "n": 648,
@@ -1897,75 +2076,10 @@
     "near": 324,
     "least": 0.0
    },
-   "align.shortest_pulse": {
-    "n": 1424,
-    "near": 56,
-    "least": 0.00025
-   },
-   "align.stall_expected": {
-    "n": 844,
-    "near": 0,
-    "least": 0.25
-   },
-   "align.stall_moved": {
-    "n": 844,
-    "near": 0,
-    "least": 0.490685
-   },
    "home.residual": {
-    "n": 614,
+    "n": 644,
     "near": 0,
     "least": 0.188122
-   },
-   "localize.frames_agree": {
-    "n": 1626,
-    "near": 8,
-    "least": 0.034003
-   },
-   "localize.strong": {
-    "n": 1008,
-    "near": 36,
-    "least": 0.0
-   },
-   "place.zoom_reached": {
-    "n": 1856,
-    "near": 102,
-    "least": 0.005153
-   },
-   "place.step_wide": {
-    "n": 2004,
-    "near": 0,
-    "least": 0.343873
-   },
-   "place.step_wide_way": {
-    "n": 1000,
-    "near": 2,
-    "least": 0.05591
-   },
-   "place.step_chain": {
-    "n": 204,
-    "near": 0,
-    "least": 0.439111
-   },
-   "place.step_chain_way": {
-    "n": 102,
-    "near": 0,
-    "least": 1.110629
-   },
-   "place.unmeasured": {
-    "n": 60,
-    "near": 0,
-    "least": 1.0
-   },
-   "align.known_scale": {
-    "n": 250,
-    "near": 0,
-    "least": 0.872831
-   },
-   "place.final_zoom": {
-    "n": 264,
-    "near": 0,
-    "least": 0.157831
    }
   },
   "range": {
@@ -1975,89 +2089,104 @@
     "least": 0.92927
    },
    "range.step_points": {
-    "n": 18073,
+    "n": 18992,
     "near": 0,
-    "least": 18.0
+    "least": 23.0
    },
    "range.end_stop": {
-    "n": 13633,
-    "near": 52,
-    "least": 0.00556
+    "n": 13640,
+    "near": 62,
+    "least": 0.00374
+   },
+   "range.stop_check": {
+    "n": 936,
+    "near": 0,
+    "least": 0.978278
    },
    "range.back_end_stop": {
-    "n": 3460,
+    "n": 3457,
     "near": 0,
-    "least": 0.209241
+    "least": 0.157339
    },
    "range.travel": {
-    "n": 11348,
-    "near": 122,
-    "least": 0.048797
+    "n": 11350,
+    "near": 115,
+    "least": 0.052289
    },
    "range.first_view": {
-    "n": 887,
-    "near": 38,
+    "n": 892,
+    "near": 39,
     "least": 0.0
    },
    "range.full_turn": {
-    "n": 701,
+    "n": 703,
     "near": 0,
-    "least": 0.917674
+    "least": 0.816963
    },
    "range.past_first": {
-    "n": 701,
-    "near": 12,
-    "least": 0.000744
+    "n": 704,
+    "near": 3,
+    "least": 0.015895
+   },
+   "align.sure": {
+    "n": 1125,
+    "near": 0,
+    "least": 59.0
    },
    "align.zoom": {
-    "n": 841,
+    "n": 857,
     "near": 0,
-    "least": 0.320651
+    "least": 0.403482
    },
    "align.centred": {
-    "n": 1267,
-    "near": 88,
-    "least": 4.6e-05
+    "n": 1321,
+    "near": 79,
+    "least": 0.002041
    },
    "align.progress": {
-    "n": 580,
-    "near": 43,
-    "least": 0.00307
-   },
-   "align.shortest_pulse": {
-    "n": 264,
-    "near": 23,
-    "least": 0.012262
+    "n": 597,
+    "near": 39,
+    "least": 0.00066
    },
    "home.residual": {
     "n": 536,
     "near": 0,
-    "least": 0.611326
+    "least": 0.671141
    },
    "range.looks_agree": {
-    "n": 68,
-    "near": 0,
-    "least": 0.450055
+    "n": 69,
+    "near": 1,
+    "least": 0.010513
+   },
+   "align.shortest_pulse": {
+    "n": 270,
+    "near": 31,
+    "least": 0.006638
    },
    "align.stall_expected": {
-    "n": 50,
+    "n": 48,
     "near": 0,
     "least": 0.25
    },
    "align.stall_moved": {
-    "n": 50,
+    "n": 48,
     "near": 0,
-    "least": 0.6702
+    "least": 0.685964
    }
   },
   "setup": {
    "zoom_stop.still": {
-    "n": 4001,
-    "near": 1,
-    "least": 0.091317
+    "n": 4002,
+    "near": 0,
+    "least": 0.752891
+   },
+   "align.sure": {
+    "n": 9751,
+    "near": 17,
+    "least": 0.0
    },
    "align.zoom": {
-    "n": 3091,
+    "n": 3016,
     "near": 2,
     "least": 0.093674
    },
@@ -2067,169 +2196,34 @@
     "least": 0.0
    },
    "align.centred": {
-    "n": 12158,
-    "near": 528,
-    "least": 0.000282
+    "n": 12015,
+    "near": 509,
+    "least": 8.4e-05
    },
    "align.progress": {
-    "n": 5723,
-    "near": 230,
-    "least": 0.000549
+    "n": 5684,
+    "near": 256,
+    "least": 0.00036
    },
    "align.shortest_pulse": {
-    "n": 2864,
-    "near": 168,
+    "n": 2811,
+    "near": 135,
     "least": 0.000439
    },
    "align.stall_expected": {
-    "n": 1988,
+    "n": 1926,
     "near": 0,
     "least": 0.25
    },
    "align.stall_moved": {
-    "n": 1988,
+    "n": 1926,
     "near": 1,
-    "least": 0.073503
+    "least": 0.053789
    },
    "home.residual": {
-    "n": 1844,
+    "n": 1840,
     "near": 32,
     "least": 0.000702
-   },
-   "localize.frames_agree": {
-    "n": 3160,
-    "near": 0,
-    "least": 0.688361
-   },
-   "drive.shortest_pulse": {
-    "n": 9502,
-    "near": 520,
-    "least": 9e-05
-   },
-   "drive.end_stop_expected": {
-    "n": 27106,
-    "near": 558,
-    "least": 0.000585
-   },
-   "drive.end_stop": {
-    "n": 23446,
-    "near": 16,
-    "least": 0.003166
-   },
-   "localize.strong": {
-    "n": 1500,
-    "near": 14,
-    "least": 0.0
-   },
-   "map.pair_inliers": {
-    "n": 42530,
-    "near": 2957,
-    "least": 0.0
-   },
-   "map.pair_pose": {
-    "n": 32364,
-    "near": 85,
-    "least": 0.000451
-   },
-   "map.drift": {
-    "n": 134,
-    "near": 8,
-    "least": 0.013766
-   },
-   "range.step_points": {
-    "n": 8915,
-    "near": 0,
-    "least": 9.0
-   },
-   "range.end_stop": {
-    "n": 5962,
-    "near": 43,
-    "least": 0.000532
-   },
-   "range.back_end_stop": {
-    "n": 2266,
-    "near": 3,
-    "least": 0.066362
-   },
-   "range.travel": {
-    "n": 4912,
-    "near": 0,
-    "least": 0.12537
-   },
-   "setup.zoom_probe_shift": {
-    "n": 137,
-    "near": 1,
-    "least": 0.067922
-   },
-   "setup.zoom_probe_response": {
-    "n": 136,
-    "near": 0,
-    "least": 0.15823
-   },
-   "place.zoom_reached": {
-    "n": 2891,
-    "near": 115,
-    "least": 0.001964
-   },
-   "place.step_wide": {
-    "n": 1329,
-    "near": 0,
-    "least": 0.441053
-   },
-   "place.step_wide_way": {
-    "n": 659,
-    "near": 0,
-    "least": 1.09275
-   },
-   "zoom_level.long_pulse": {
-    "n": 1800,
-    "near": 376,
-    "least": 3.9e-05
-   },
-   "zoom_level.takeup": {
-    "n": 7890,
-    "near": 17,
-    "least": 0.017021
-   },
-   "zoom_level.engaged": {
-    "n": 7848,
-    "near": 0,
-    "least": 0.914641
-   },
-   "zoom_level.small_move": {
-    "n": 13078,
-    "near": 0,
-    "least": 0.109324
-   },
-   "zoom_level.in_slack": {
-    "n": 2616,
-    "near": 0,
-    "least": 0.266505
-   },
-   "zoom_level.long_agree": {
-    "n": 7846,
-    "near": 6,
-    "least": 0.016447
-   },
-   "zoom_level.short_agree": {
-    "n": 10464,
-    "near": 0,
-    "least": 0.293331
-   },
-   "zoom_level.bunched": {
-    "n": 4093,
-    "near": 126,
-    "least": 0.001812
-   },
-   "zoom_level.distinct": {
-    "n": 1422,
-    "near": 80,
-    "least": 0.002092
-   },
-   "zoom_level.enough": {
-    "n": 306,
-    "near": 306,
-    "least": 0.0
    },
    "calibration.end_stop_expected": {
     "n": 4288,
@@ -2246,207 +2240,472 @@
     "near": 787,
     "least": 6.1e-05
    },
-   "place.step_chain": {
-    "n": 84,
+   "localize.frames_agree": {
+    "n": 3762,
     "near": 0,
-    "least": 0.44197
+    "least": 0.679216
+   },
+   "localize.strong": {
+    "n": 5339,
+    "near": 143,
+    "least": 0.0
+   },
+   "drive.shortest_pulse": {
+    "n": 9666,
+    "near": 507,
+    "least": 3e-06
+   },
+   "drive.end_stop_expected": {
+    "n": 27630,
+    "near": 486,
+    "least": 9.1e-05
+   },
+   "drive.end_stop": {
+    "n": 27630,
+    "near": 65,
+    "least": 0.000468
+   },
+   "range.step_points": {
+    "n": 9459,
+    "near": 0,
+    "least": 20.0
+   },
+   "localize.first_views": {
+    "n": 964,
+    "near": 55,
+    "least": 0.0
+   },
+   "map.pair_inliers": {
+    "n": 43265,
+    "near": 3057,
+    "least": 0.0
+   },
+   "map.pair_pose": {
+    "n": 32792,
+    "near": 84,
+    "least": 0.00451
+   },
+   "drive.second_look": {
+    "n": 527,
+    "near": 3,
+    "least": 0.018322
+   },
+   "drive.check_expected": {
+    "n": 527,
+    "near": 6,
+    "least": 0.008135
+   },
+   "drive.check_moved": {
+    "n": 1054,
+    "near": 0,
+    "least": 0.99652
+   },
+   "map.drift": {
+    "n": 134,
+    "near": 5,
+    "least": 0.026243
+   },
+   "map.break": {
+    "n": 33060,
+    "near": 0,
+    "least": 0.736956
+   },
+   "range.end_stop": {
+    "n": 5964,
+    "near": 37,
+    "least": 0.001419
+   },
+   "range.stop_check": {
+    "n": 537,
+    "near": 0,
+    "least": 0.639703
+   },
+   "range.back_end_stop": {
+    "n": 2269,
+    "near": 2,
+    "least": 0.013256
+   },
+   "range.travel": {
+    "n": 4915,
+    "near": 0,
+    "least": 0.124855
+   },
+   "setup.zoom_probe_shift": {
+    "n": 137,
+    "near": 1,
+    "least": 0.014389
+   },
+   "setup.zoom_probe_response": {
+    "n": 135,
+    "near": 0,
+    "least": 0.164031
+   },
+   "place.zoom_reached": {
+    "n": 2870,
+    "near": 121,
+    "least": 0.003283
+   },
+   "place.step_wide": {
+    "n": 1330,
+    "near": 1,
+    "least": 0.059239
+   },
+   "place.step_wide_way": {
+    "n": 663,
+    "near": 0,
+    "least": 1.082764
+   },
+   "zoom_level.long_pulse": {
+    "n": 1797,
+    "near": 384,
+    "least": 0.000695
+   },
+   "zoom_level.takeup": {
+    "n": 7839,
+    "near": 10,
+    "least": 0.012545
+   },
+   "zoom_level.engaged": {
+    "n": 7786,
+    "near": 0,
+    "least": 0.915587
+   },
+   "zoom_level.cut_short": {
+    "n": 12975,
+    "near": 1779,
+    "least": 2e-06
+   },
+   "zoom_level.small_move": {
+    "n": 12975,
+    "near": 0,
+    "least": 0.511265
+   },
+   "zoom_level.in_slack": {
+    "n": 2596,
+    "near": 0,
+    "least": 0.253943
+   },
+   "zoom_level.long_agree": {
+    "n": 7723,
+    "near": 7,
+    "least": 0.023537
+   },
+   "zoom_level.short_agree": {
+    "n": 11094,
+    "near": 1,
+    "least": 0.06607
+   },
+   "zoom_level.bunched": {
+    "n": 3979,
+    "near": 92,
+    "least": 0.00245
+   },
+   "zoom_level.repeat_still": {
+    "n": 376,
+    "near": 0,
+    "least": 0.83251
+   },
+   "zoom_level.repeat_moved": {
+    "n": 356,
+    "near": 0,
+    "least": 0.483567
+   },
+   "zoom_level.distinct": {
+    "n": 1461,
+    "near": 82,
+    "least": 0.004985
+   },
+   "zoom_level.enough": {
+    "n": 301,
+    "near": 301,
+    "least": 0.0
+   },
+   "zoom_level.jump_gap": {
+    "n": 1294,
+    "near": 4,
+    "least": 0.058631
+   },
+   "zoom_level.jump": {
+    "n": 524,
+    "near": 0,
+    "least": 0.345346
+   },
+   "place.step_chain": {
+    "n": 91,
+    "near": 1,
+    "least": 0.057909
    },
    "place.step_chain_way": {
-    "n": 42,
+    "n": 43,
     "near": 0,
-    "least": 1.093644
+    "least": 1.100513
    },
    "range.first_view": {
-    "n": 111,
-    "near": 8,
-    "least": 1.0
+    "n": 114,
+    "near": 6,
+    "least": 0.0
    },
    "range.full_turn": {
-    "n": 89,
+    "n": 85,
     "near": 0,
-    "least": 0.900108
+    "least": 0.914679
    },
    "range.past_first": {
-    "n": 89,
+    "n": 85,
     "near": 0,
-    "least": 1.18372
+    "least": 1.201489
+   },
+   "align.second_look": {
+    "n": 34,
+    "near": 0,
+    "least": 0.144004
+   },
+   "align.second_look_zoom": {
+    "n": 26,
+    "near": 0,
+    "least": 0.224112
    },
    "align.stall_twice": {
-    "n": 21,
-    "near": 21,
+    "n": 30,
+    "near": 30,
     "least": 0.0
    },
    "align.stall_at_once": {
     "n": 16,
     "near": 1,
-    "least": 0.091128
+    "least": 0.002418
+   },
+   "align.second_picture": {
+    "n": 15,
+    "near": 0,
+    "least": 0.297433
    }
   },
   "spots": {
    "zoom_stop.still": {
-    "n": 3597,
+    "n": 3761,
     "near": 0,
-    "least": 0.189645
+    "least": 0.423481
    },
    "drive.end_stop_expected": {
-    "n": 21120,
-    "near": 385,
-    "least": 0.000585
+    "n": 21483,
+    "near": 335,
+    "least": 0.000343
    },
    "drive.end_stop": {
-    "n": 17722,
-    "near": 11,
-    "least": 0.006876
+    "n": 21483,
+    "near": 101,
+    "least": 0.000192
    },
    "drive.shortest_pulse": {
-    "n": 8618,
-    "near": 462,
-    "least": 0.000469
+    "n": 8826,
+    "near": 485,
+    "least": 0.000234
    },
-   "map.pair_inliers": {
-    "n": 41966,
-    "near": 2953,
-    "least": 0.0
-   },
-   "map.pair_pose": {
-    "n": 31812,
-    "near": 94,
-    "least": 5.3e-05
-   },
-   "map.drift": {
-    "n": 134,
-    "near": 8,
-    "least": 0.022012
-   },
-   "localize.frames_agree": {
-    "n": 1331,
+   "align.sure": {
+    "n": 6734,
     "near": 0,
-    "least": 0.731745
-   },
-   "localize.strong": {
-    "n": 699,
-    "near": 3,
-    "least": 0.0
+    "least": 15.0
    },
    "align.centred": {
-    "n": 7652,
-    "near": 275,
-    "least": 0.000267
+    "n": 7644,
+    "near": 287,
+    "least": 0.000565
    },
    "align.progress": {
-    "n": 3862,
-    "near": 156,
-    "least": 0.001117
+    "n": 3839,
+    "near": 151,
+    "least": 0.000601
    },
    "align.shortest_pulse": {
-    "n": 1963,
-    "near": 114,
-    "least": 0.000439
+    "n": 1924,
+    "near": 101,
+    "least": 0.000385
+   },
+   "align.zoom": {
+    "n": 2923,
+    "near": 2,
+    "least": 0.052119
+   },
+   "align.zoom_tries": {
+    "n": 862,
+    "near": 411,
+    "least": 0.0
    },
    "align.stall_expected": {
-    "n": 1407,
+    "n": 1379,
     "near": 0,
     "least": 0.25
    },
    "align.stall_moved": {
-    "n": 1407,
+    "n": 1379,
     "near": 0,
     "least": 0.120812
    },
-   "align.zoom": {
-    "n": 2976,
-    "near": 2,
-    "least": 0.052119
-   },
    "home.residual": {
-    "n": 1552,
+    "n": 1562,
     "near": 32,
     "least": 0.00732
    },
+   "localize.frames_agree": {
+    "n": 1650,
+    "near": 0,
+    "least": 0.738708
+   },
+   "localize.strong": {
+    "n": 3556,
+    "near": 141,
+    "least": 0.0
+   },
+   "map.pair_inliers": {
+    "n": 42701,
+    "near": 3009,
+    "least": 0.0
+   },
+   "map.pair_pose": {
+    "n": 32408,
+    "near": 79,
+    "least": 0.004328
+   },
+   "localize.first_views": {
+    "n": 545,
+    "near": 46,
+    "least": 1.0
+   },
+   "drive.second_look": {
+    "n": 357,
+    "near": 0,
+    "least": 0.110908
+   },
+   "drive.check_expected": {
+    "n": 357,
+    "near": 0,
+    "least": 0.10847
+   },
+   "drive.check_moved": {
+    "n": 714,
+    "near": 0,
+    "least": 0.997749
+   },
+   "map.drift": {
+    "n": 134,
+    "near": 2,
+    "least": 0.075433
+   },
+   "map.break": {
+    "n": 32676,
+    "near": 0,
+    "least": 0.736956
+   },
    "setup.zoom_probe_shift": {
-    "n": 241,
-    "near": 4,
-    "least": 0.010625
+    "n": 254,
+    "near": 2,
+    "least": 0.026282
    },
    "setup.zoom_probe_response": {
-    "n": 179,
-    "near": 1,
-    "least": 0.028497
+    "n": 186,
+    "near": 0,
+    "least": 0.169345
    },
    "place.zoom_reached": {
-    "n": 3893,
-    "near": 128,
-    "least": 0.002012
+    "n": 4171,
+    "near": 143,
+    "least": 8.3e-05
    },
    "place.step_wide": {
-    "n": 1676,
-    "near": 1,
-    "least": 0.082103
+    "n": 1871,
+    "near": 0,
+    "least": 0.388033
    },
    "place.step_wide_way": {
-    "n": 833,
+    "n": 934,
     "near": 0,
-    "least": 1.095744
+    "least": 1.087058
    },
    "zoom_level.long_pulse": {
-    "n": 1678,
-    "near": 352,
-    "least": 0.000135
+    "n": 1808,
+    "near": 392,
+    "least": 0.000359
    },
    "zoom_level.takeup": {
-    "n": 7397,
-    "near": 9,
-    "least": 0.004321
+    "n": 8065,
+    "near": 11,
+    "least": 0.009511
    },
    "zoom_level.engaged": {
-    "n": 7368,
+    "n": 8026,
     "near": 0,
-    "least": 0.897331
+    "least": 0.860484
+   },
+   "zoom_level.cut_short": {
+    "n": 13373,
+    "near": 1862,
+    "least": 0.000122
    },
    "zoom_level.small_move": {
-    "n": 12280,
+    "n": 13373,
     "near": 0,
-    "least": 0.3091
+    "least": 0.412896
    },
    "zoom_level.in_slack": {
-    "n": 2456,
+    "n": 2675,
     "near": 0,
-    "least": 0.146992
+    "least": 0.220778
+   },
+   "zoom_level.repeat_still": {
+    "n": 447,
+    "near": 0,
+    "least": 0.846109
+   },
+   "zoom_level.repeat_moved": {
+    "n": 406,
+    "near": 0,
+    "least": 0.626035
    },
    "zoom_level.long_agree": {
-    "n": 7368,
-    "near": 6,
-    "least": 0.012566
+    "n": 7977,
+    "near": 7,
+    "least": 0.003042
    },
    "zoom_level.short_agree": {
-    "n": 9824,
-    "near": 0,
-    "least": 0.251197
+    "n": 11513,
+    "near": 1,
+    "least": 0.049376
    },
    "zoom_level.bunched": {
-    "n": 3882,
-    "near": 78,
-    "least": 0.009401
+    "n": 4077,
+    "near": 97,
+    "least": 0.002097
    },
    "zoom_level.distinct": {
-    "n": 1266,
-    "near": 64,
-    "least": 0.012735
+    "n": 1393,
+    "near": 69,
+    "least": 0.00215
    },
    "zoom_level.enough": {
-    "n": 278,
-    "near": 278,
+    "n": 293,
+    "near": 293,
     "least": 0.0
    },
    "place.step_chain": {
-    "n": 171,
-    "near": 0,
-    "least": 0.24757
+    "n": 170,
+    "near": 1,
+    "least": 0.075779
    },
    "place.step_chain_way": {
-    "n": 85,
+    "n": 84,
     "near": 0,
-    "least": 0.819168
+    "least": 1.093018
+   },
+   "zoom_level.jump_gap": {
+    "n": 1472,
+    "near": 16,
+    "least": 0.010743
+   },
+   "zoom_level.jump": {
+    "n": 570,
+    "near": 18,
+    "least": 0.006543
    },
    "calibration.end_stop_expected": {
     "n": 4288,
@@ -2464,29 +2723,34 @@
     "least": 6.1e-05
    },
    "range.step_points": {
-    "n": 9395,
+    "n": 9922,
     "near": 0,
-    "least": 18.0
+    "least": 15.0
    },
    "range.end_stop": {
-    "n": 6322,
-    "near": 43,
-    "least": 0.000532
+    "n": 6316,
+    "near": 36,
+    "least": 0.004316
+   },
+   "range.stop_check": {
+    "n": 536,
+    "near": 0,
+    "least": 0.978089
    },
    "range.back_end_stop": {
-    "n": 2384,
-    "near": 3,
-    "least": 0.036504
+    "n": 2380,
+    "near": 1,
+    "least": 0.095924
    },
    "range.travel": {
-    "n": 5271,
+    "n": 5267,
     "near": 0,
-    "least": 0.23416
+    "least": 0.235565
    },
-   "align.zoom_tries": {
-    "n": 862,
-    "near": 411,
-    "least": 0.0
+   "zoom_level.no_jump": {
+    "n": 24,
+    "near": 1,
+    "least": 0.065346
    }
   }
  },

@@ -124,14 +124,14 @@ Three things to know when reading it:
 `0.4.0.json` was made from the final code of 0.4.0. The same campaign had run before on `b6110dc`; since then only the
 exit code and the printed line of `places patrol` and the version number changed in `src/`. Every number is the same.
 
-`reference.json` is now the table of the released 0.3.0 (`v0.3.0`, the same as `0.3.0.json`). The column "Reference" in
-`0.3.0.md` is an older one, the version before it (`f07c835`).
+`reference.json` is now the table of the released 0.4.0 (`v0.4.0`, the same as `0.4.0.json`), and 0.5.0 is compared with
+it. The column "Reference" in each of the other tables is the version before that one.
 
 `reference.json` is replaced only by a release, with the table of that release. Never to make a red table
 green. After a change of a case the old release has to be measured again with the new cases:
 
 ```
-mkdir OLD && git archive v0.3.0 src | tar -x -C OLD        # the last public version
+mkdir OLD && git archive v0.4.0 src | tar -x -C OLD        # the last public version
 python tools/campaign.py run --out REF --src OLD/src --jobs 20
 python tools/campaign.py table REF --save docs/campaign/reference.json
 ```

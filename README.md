@@ -19,13 +19,12 @@ https://github.com/user-attachments/assets/0e5b01ca-880e-492d-8409-ea02990853b5
 - **Places and a patrol on top.** Name a view (draw a rectangle or save the current view), then
   visit it on demand or on a schedule, from the command line, a local web page or Python.
 - **Target following.** An application with its own object detector sends one box per frame;
-  the camera moves and zooms to keep it centred and goes home when the target is gone.
+  the camera zooms in, leaves a target near the middle alone, and goes home when the target is gone.
 
 ## What's next
 
-- **The rest of 0.4.0 on a real camera**: the zoom measurement of the setup, zoomed places, following with the map,
-  patrol and Stop passed there; much else that is new ran only on the simulator and on recorded pictures (see Known
-  limits).
+- **Numbers from a real camera for the calmer following of 0.5.0**, with real animals or people, and the rest of 0.4.0 there:
+  much of it ran only on the simulator and on recorded pictures (see Known limits).
 - **Smaller zoom steps for visits and the setup** (creating a place already uses them).
 
 ## Quick start
@@ -142,6 +141,9 @@ Details: [docs/how-it-works.md](https://github.com/arminfabritzek/image-guided-p
   finding the end of the zoom range, the second try after a wrong zoom, refusing a place that drifted
   away or cannot show its spot, not steering on a wrong match after the zoom, maps all the way round, and
   gear slack at the start of a session. The final rule for the start view was checked on recorded maps.
+  The calmer following of 0.5.0 ran there on 30 December with a thing that stands still and a jumping box (60 s before
+  and after the change, see the changelog), and on 31 December with simulated targets that sit, walk and leave: a box on a
+  stored path in the real picture (docs/decisions.md, "On a real camera"). No real animal or person was followed yet.
   New in 0.4.0 and not checked one by one on a real camera:
   - following with a known start (`start=`) and with `lead=True`;
   - the fast way home after following;
