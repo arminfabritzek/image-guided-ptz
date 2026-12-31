@@ -14,6 +14,7 @@ import pytest
 
 from image_guided_ptz import geometry as geo
 from image_guided_ptz.control import QUICK_ZOOM_EXTRA_LN
+from image_guided_ptz.drivers.base import MIN_PULSE_MS
 from image_guided_ptz.follow import FollowConfig, Follower, FollowState, Observation, TargetSlot, plan_step
 from image_guided_ptz.session import Session
 
@@ -79,7 +80,7 @@ def test_follow_centres_a_moving_box(tmp_path):
     rig, model = _setup()
     # starts a quarter image right and below, then moves left at 1 deg/s for 25 s, then is gone
     tgt = SimTarget(rig, lambda t: (14.0 - 1.0 * min(t, 25.0), -14.0), 2.5, visible=lambda t: t < 40.0)
-    res, f, intents = _follow(rig, model, tgt, tmp_path, cfg=FollowConfig(zoom_dead_zone_ln=9.0))
+    res, f, intents = _follow(rig, model, tgt, tmp_path, cfg=FollowConfig(zoom_dead_zone_ln=9.0, calm_zone=0.04))
     assert res["reason"] == "target lost"
     assert intents and all(e["duration_ms"] <= 1000 for e in intents)
     late = [o for o in tgt.seen if 30.0 <= o.t < 40.0]  # target still again after 25 s
@@ -95,14 +96,20 @@ def test_follow_zooms_towards_the_target_size(tmp_path):
     rig, model = _setup()
     # a 4 deg object needs about 2.5x to fill 18 % of the frame
     tgt = SimTarget(rig, lambda t: (6.0, -10.0), 4.0, target_size=0.18, visible=lambda t: t < 60.0)
-    res, f, intents = _follow(rig, model, tgt, tmp_path)
+    res, f, intents = _follow(rig, model, tgt, tmp_path, cfg=FollowConfig(calm_zone=0.04, widen_after=9.0))
     zoom_in = [e for e in intents if e["zoom"] > 0]
     assert zoom_in, intents
     last = [o for o in tgt.seen if 45.0 <= o.t < 60.0]
     assert last
     ln_err = [abs(math.log(o.area / 0.18)) for o in last]
     assert max(ln_err) <= 0.4, ln_err
-    assert max(max(abs(o.cx - 0.5), abs(o.cy - 0.5)) for o in last) <= 0.06
+    # It zooms before it is centred, so what is left may be more than the dead zone at the end, but only if
+    # the shortest pulse would turn more than twice as far.
+    for axis, size, off in (("pan", model.width, [o.cx - 0.5 for o in last]),
+                            ("tilt", model.height, [o.cy - 0.5 for o in last])):
+        shortest = max(f_.angle(max(MIN_PULSE_MS, f_.min_effective_ms))
+                       for f_ in (model.fit_for(axis, way, zoom=res["zoom"]) for way in (1, -1)))
+        assert max(map(abs, off)) <= max(0.04, 0.5 * shortest * model.px_per_deg(res["zoom"]) / size) + 0.002
     true_zoom = rig.sim_camera.true_pose()[2]
     assert 1.8 < true_zoom < 3.5, true_zoom
     assert res["zoom"] == pytest.approx(true_zoom, rel=0.15)  # the follower's own estimate, measured in the image
@@ -113,7 +120,7 @@ def test_a_zoom_pulse_that_more_than_doubles_the_picture_is_measured(tmp_path):
     and the object then has the wanted size, so it is the only one."""
     rig, model = _setup(zoom_rate=1.4 * math.log(10.0) / 5.0, speed_noise=0.0, duration_jitter_s=0.0)
     tgt = SimTarget(rig, lambda t: (0.0, -8.0), 4.5, visible=lambda t: t < 30.0)
-    res, f, intents = _follow(rig, model, tgt, tmp_path)
+    res, f, intents = _follow(rig, model, tgt, tmp_path, cfg=FollowConfig(widen_after=9.0))
     assert [e["duration_ms"] for e in intents if e["zoom"]] == [1000] and rig.sim_camera.true_pose()[2] > 2.05
     assert res["zoom"] == pytest.approx(rig.sim_camera.true_pose()[2], rel=0.02)
 
@@ -124,7 +131,7 @@ def test_following_does_not_swing_around_the_largest_zoom(tmp_path):
     rig, model = _setup(zoom_rate=1.4 * math.log(10.0) / 5.0)
     model.zoom.rate_out *= 1.4  # only the way in is off, as measured on a real camera
     tgt = SimTarget(rig, lambda t: (0.0, -8.0), 0.8, visible=lambda t: t < 60.0)
-    res, f, intents = _follow(rig, model, tgt, tmp_path, zoom=1.0)
+    res, f, intents = _follow(rig, model, tgt, tmp_path, cfg=FollowConfig(widen_after=9.0), zoom=1.0)
     directions = [e["zoom"] > 0 for e in intents if e["zoom"]]
     assert directions and all(directions), directions
     assert 3.0 < rig.sim_camera.true_pose()[2] < 5.5
@@ -202,7 +209,7 @@ def test_end_stop_is_found_and_not_pushed_into(tmp_path):
     rig, model = _setup()
     # starts in view, sinks at 2 deg/s to 10 deg below the stop and stays there
     tgt = SimTarget(rig, lambda t: (8.0, max(-55.0, -15.0 - 2.0 * t)), 2.0, visible=lambda t: t < 120.0)
-    res, f, intents = _follow(rig, model, tgt, tmp_path, cfg=FollowConfig(zoom_dead_zone_ln=9.0))
+    res, f, intents = _follow(rig, model, tgt, tmp_path, cfg=FollowConfig(zoom_dead_zone_ln=9.0, calm_zone=0.04))
     assert res["end_stops"].get("tilt") == -1, res
     found_at = next(s["t"] for s in f.steps if (s.get("response") or {}).get("tilt", {}).get("end_stop"))
     later_down = [e["t"] for e in intents if e["tilt"] < 0 and e["t"] > found_at]

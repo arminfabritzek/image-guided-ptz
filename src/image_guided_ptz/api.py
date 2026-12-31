@@ -108,6 +108,9 @@ class PlaceController:
         self._lock = threading.Lock()
         self._listeners: list[tuple[Callable[[dict[str, Any]], None], tuple[str, ...]]] = []
         self.follow_config = follow_config or FollowConfig()
+        # how far this camera turns at a zoom, as following saw it: the next target need not teach it anew
+        self._turn_gain: dict[str, list[tuple[float, float]]] = {}
+        self._follower: Follower | None = None  # while one runs
         self._target = TargetSlot()  # latest box from follow() / no_target()
         self._hold = VisitHold()
         self._follow_stop = threading.Event()
@@ -550,6 +553,21 @@ class PlaceController:
             self._follow_thread.start()
         return {"accepted": True, "state": "following"}
 
+    def nearest_box(self, boxes: list[tuple[float, float, float, float]], frame_shape: tuple[int, ...]) -> int | None:
+        """For a caller whose detector shows several boxes in one frame: the index of the one
+        nearest to the target followed so far. The camera's own movement is taken into account,
+        as measured in the picture, so the frame must be from a camera at rest. None: nothing is
+        followed yet (or no box was given). It does not tell one target from another."""
+        follower, last = self._follower, self._target.last_box()
+        if last is None or not boxes:
+            return None
+        height, width = float(frame_shape[0]), float(frame_shape[1])
+        centres = [((x0 + x1) / 2 / width - 0.5, (y0 + y1) / 2 / height - 0.5) for x0, y0, x1, y1 in boxes]
+        if follower is not None:
+            return follower.nearest(centres, last)
+        # it is only starting: the camera did not turn yet
+        return min(range(len(centres)), key=lambda i: math.dist(centres[i], last.offset))
+
     def no_target(self) -> None:
         """The caller analysed a frame and saw no target (the lost timeout keeps running)."""
         self._target.nothing(self.rig.clock.now())
@@ -612,7 +630,8 @@ class PlaceController:
         try:
             with runner._session(rig, "follow", home_fn=None, cancel_event=self._cancel,
                                  known_start=begin is not None) as s:
-                state = FollowState(tilt=runner.model.tilt_offset_deg, zoom_max=runner.zoom_max)
+                state = FollowState(tilt=runner.model.tilt_offset_deg, zoom_max=runner.zoom_max,
+                                    turn_gain=self._turn_gain)
                 lp, ho = runner.last_pose, runner.handover
                 runner.handover = None
                 still_since = None
@@ -638,8 +657,12 @@ class PlaceController:
                     # The same beyond what an incomplete zoom table covers
                     zoom_to_stop(s, -1)
                     state.zoom = 1.0
-                res = Follower(s, runner.model, self._target, cfg, state=state, stop_event=self._follow_stop,
-                               still_since=still_since).run()
+                self._follower = Follower(s, runner.model, self._target, cfg, state=state,
+                                          stop_event=self._follow_stop, still_since=still_since)
+                try:
+                    res = self._follower.run()
+                finally:
+                    self._follower = None
                 if state.pose_known and state.zoom is not None:
                     home_from = (state.pan, state.tilt, state.zoom)
         except SafetyAbort as exc:

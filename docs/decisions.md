@@ -1938,3 +1938,130 @@ Limits:
 - One wrong match is reported as well, without a cause. `map_extend` names breaks in its report, but no cause.
 - Open: a calibration that measures the bend together with the width.
 - Checked with the numbers of one real map and on the simulator, **not on a camera**.
+
+## After 0.4.0: following keeps the camera calm
+
+Released with 0.5.0.
+
+A real camera with a slow zoomed drive followed a target that hardly moved. For two minutes it went past it, back and
+forth, before it zoomed in; then it made 13 corrections in 56 s, because the box jumped between two targets. The turn of
+every pulse was measured between the pictures before and after it, and compared with what was planned.
+
+| Lead | Result |
+|---|---|
+| Pulses too long at the zoom of the home view (1.9x) | **Yes.** The camera turns with 0.31 of its wide speed there, the calibration said 0.15. Tilt pulses planned as 0.50-0.64 deg turned 1.20-1.54 |
+| The measured turn never changes the next pulse | **Yes.** The ratio stayed at 2.2-2.8 through 18 tilt pulses |
+| One dead zone of 0.04 for start and stop | **Yes.** The offsets went from -0.045...-0.08 to +0.04...+0.08 and back |
+| The zoom waits for the centre | **Yes.** First zoom 118 s after the start |
+| The best score picks the box | **Yes**, in the application. Two targets sat 0.18 of the picture apart |
+| Old boxes | **No.** Every pulse fits the offset in a picture taken at least 1.5 s after the last stop |
+
+### What was changed, and the sizes
+
+- **Two zones.** With the camera at rest the centre of the box jumped by 0.085 of the width (median) and by up to 0.138,
+  by up to 0.115 of the height, and by 0.18 between the two targets. So `calm_zone` is 0.2: the next round number above all
+  of these, and the box is still well inside the picture. `dead_zone`, to which a correction goes, stays 0.04.
+  The way back only starts from outside the calm zone, so an overshoot of less than that is left alone.
+- **The size** jumped by up to a factor of e^0.99 on a still target: `zoom_calm_ln` is 1.0.
+- **The turn is learned** per axis and for zooms within 10 % of the one it was measured at; the speed can fall in a step
+  between two zooms. Gear slack is an angle and is counted apart. The first pulse of a run may or may not have taken
+  it up: counted as if it had, because a move that falls short goes on, while one that goes too far has to turn back. If a
+  pulse could not be measured and the target is on the other side now, the next one is half as long.
+- **Zoom first.** The condition is the one that matters: the whole box, plus the way the target went lately until a move
+  after the zoom is done, stays within 0.8 of the half picture. If only one axis is in the way, only that one is turned.
+- **Walking targets.** The early zoom alone lost more of them. So it does not zoom in where the camera would turn more
+  slowly than the target walks, zooms out if a steady walker leaves the calm zone, and uses one pulse of up to 2 s
+  where the zoom slows the camera down.
+- **Zoom out before giving up**, once per loss, after 40 % of the timeout. If the target is then found where it had been, it
+  was never out of the picture, only not recognized (or it looks like the target only from afar): then this is not done
+  again in this run. A first version zoomed out at every gap; a reviewer found that a detector with a picture every 2 s that
+  misses one in ten swung the zoom for ever. The time until the look after this zoom does not count towards the timeout.
+- **The zoom does not swing with the box.** Zooming back after zooming the other way counts as having the wanted size, so
+  a box that shrinks and grows is followed once in and once out at most.
+- **Two looks after a turn.** `nearest_box()` is asked before the next box is used, so the turn is measured as soon as the
+  camera should rest. That picture may be late and still show the move, so what is learned comes from a second look, with the
+  next box.
+- **A false match cannot stay.** A pulse counts as a stall only against what the calibration expects, if that is less.
+  Otherwise a camera at half its calibrated speed and one false match would lose the axis until the program ends.
+
+Tried and dropped: a rule that zooms out as soon as a target seems to walk (the jumping box of a still target set it
+off), and reversing for the last bit of room before a zoom (a slightly smaller zoom is calmer).
+
+### Old and new on the simulator
+
+The lens, speeds and slack of that camera, its speed at 1.8x as measured instead of as calibrated, a box that jumps
+like the recorded one, 100 noises each. Old is the state before this change. "Corrections" are looks with a
+pan or tilt pulse before the first zoom in; "turns" are changes of direction on the worse axis in 110 s (recording: 218 s).
+
+| Target | Corrections, median / most | First zoom, median | Never zoomed | Turns, median / most | Lost |
+|---|---|---|---|---|---|
+| still, near the middle | 8 / 27 -> 1 / 2 | 39 s -> 6 s | 15 % -> 0 | 19 / 26 -> 0 / 1 | 0 -> 0 |
+| still, far from the middle | 10 / 27 -> 2 / 3 | 46 s -> 12 s | 18 % -> 0 | 16 / 24 -> 0 / 1 | 0 -> 0 |
+| two side by side | 9 / 26 -> 1 / 4 | 42 s -> 6 s | 17 % -> 0 | 18 / 24 -> 0 / 2 | 0 -> 0 |
+| that recording, target by target | 12 / 50 -> 5 / 8 | 57 s -> 38 s | 1 % -> 0 | 35 / 45 -> 1 / 3 | 0 -> 0 |
+| hops | 6 / 25 -> 1 / 3 | 31 s -> 7 s | 1 % -> 0 | 13 / 21 -> 2 / 4 | 0 -> 0 |
+| hops far | 8 / 25 -> 1 / 5 | 36 s -> 8 s | 13 % -> 0 | 11 / 21 -> 3 / 6 | 13 % -> 4 % |
+| walks and rests | 14 / 26 -> 2 / 28 | 66 s -> 11 s | 35 % -> 3 % | 13 / 23 -> 2 / 4 | 23 % -> 6 % |
+| walks fast | 7 / 28 -> 5 / 25 | never -> 28 s | 77 % -> 1 % | 3 / 22 -> 4 / 6 | 70 % -> 28 % |
+
+With a camera whose calibration is right at every zoom a still target was already zoomed in on after 7 s (now 6 s), but
+with 3 turns (median; 18 at most), now 0 and 1.
+
+With a picture only every 2 s, one in ten missed and a timeout of 8.2 s the losses were: still 15 % -> 5 %, hops 14 % -> 4 %,
+walks and rests 33 % -> 8 %, hops far 30 % -> 15 %. The price: such a detector makes it zoom out and in about once per run
+without need, and a target that stays for a minute has its size for about a tenth of that time less. Waiting for two or
+three missed pictures instead would lose 35 % of the targets that hop far.
+
+### What it does not do
+
+- It does not tell two targets apart. If the followed one leaves, or is not recognized once, and another is near, that one is
+  followed on. Two targets further apart than the calm zone (3.5 deg at 4x, every fifth box missed) still turn the camera
+  back and forth, about half as often as before.
+- A target that hops can leave the picture from the edge of the calm zone. In an application's simulation with 900 runs
+  that happened in 22, mostly for a few seconds (before: 11); not found again were 1 (before: 2). A smaller zone would
+  let the box that jumps between two targets move the camera again.
+- A target that paces to and fro as fast as the zoomed camera turns stays in the picture, but smaller than wanted.
+- A target that walks as fast as the zoomed camera turns is still lost in some runs, less often than before.
+- No real animal or person was followed with it yet, only simulated targets on a real camera (below).
+
+### On a real camera
+
+30 December 2026, the camera of that recording. The target was a window that stands still, its box made to jump like the
+recorded one; 60 s with the code before and 60 s with this one, from the same view (within 0.7 deg):
+
+| | before | now |
+|---|---|---|
+| Corrections before the first zoom | 6 | 0 |
+| First zoom after | 14.7 s | 0.7 s |
+| Changes of direction | 18 | 0 |
+| Moves | 24 | 7 |
+| Last move after | 58.3 s | 27.7 s |
+
+One run each, so it shows that the simulator had the direction right, not how often it works.
+
+31 December 2026, the final code, the same camera by day, driven by an application. The target was simulated: boxes on a
+stored path in the first picture, carried over into each later picture by matching the two. The camera and its pictures were
+real. What this cannot show: whether a detector finds the target while the camera moves, and how an animal reacts to it.
+The application brought the camera home by a preset of its own, so the way home of the package was not part of it. One
+run each, limits set before:
+
+| Target | Result |
+|---|---|
+| sits, box jumps like the recorded one, 110 s | no correction before the zoom (after 6.5 s), no change of direction, then 84 s without a move |
+| two side by side, each missed in 3 of 10 pictures, 110 s | no change of direction; it zoomed out and in again once |
+| walks to and fro at 0.3 deg/s, 120 s | visible in every still picture, one turn back for each turn of the target, the zoom never went back |
+| sits 40 s, then leaves | following ended by itself, at home 24 s after it left |
+| Stop during the first move | the picture moved for 0.7 s in all, then stood still |
+| recorded path of two animals (49 points in 219 s) | never given up, 14 moves, 72 s without one; 7 corrections before the zoom after 71 s, **more than the 3 allowed** |
+| visits to two places | arrived each time: one after 45 and 52 s, the other, 76 deg away, after 107 s |
+
+All 7 corrections were in the first 30 s, while the target crossed the picture from the edge to the middle. The limit of 3 was
+made for a target that sits. On the simulator the same path took 5 (median) to 8 corrections, and the zoom came after 38 s
+(median).
+
+The walk ran twice. In the first run the computer was busy with something else and had a picture only every 2 to 3 s for a
+while. It zoomed out and in once without need, as in the simulator with such a slow detector (above).
+
+Tests: `tests/gate/test_follow_calm.py`; each repaired cause is also a fault in `tools/faults.py`. Older tests that check how
+exactly it centres set `calm_zone=0.04`, those that count every pulse switch the zoom out after a loss off. One bound is new:
+as it zooms before it is centred, a rest too short for the shortest pulse may stay, up to half of that pulse (before: 0.06).
