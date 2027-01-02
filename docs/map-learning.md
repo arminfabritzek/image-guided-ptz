@@ -125,7 +125,8 @@ raises `RuntimeError` while learning is off. A gap counts as filled once a secon
 least ten minutes later, from a slightly different direction, confirms the first. So one run
 leaves pictures waiting, and it can take several. Only one step beyond what the setup map
 knows can be measured (about a third of a picture); a gap further out stays marked and needs a
-new or extended setup. Returns
+new or extended setup. It can start towards the next gap from an old position and lose its
+way, so stay nearby. Returns
 
 ```python
 {"ok": True, "visited": 3, "learned": ["v13"], "waiting": 2, "not_locatable": 1,

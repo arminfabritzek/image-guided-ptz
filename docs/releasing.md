@@ -21,7 +21,7 @@ file in this repository and environment. No password or token is stored.
 ## Every release
 
 1. The same version in `pyproject.toml` and `src/image_guided_ptz/__init__.py`, an entry in
-   `CHANGELOG.md`, and the measured table in README and roadmap.
+   `CHANGELOG.md`.
 2. The campaign, once in full on the final `src/` (`docs/campaign/README.md`, about 40 minutes with 20 processes).
    Commit its table. `python3 tools/campaign.py check` must find nothing; `release.yml` asks the same. Any
    later change in `src/` needs a new table. After the release the table becomes `reference.json`.
